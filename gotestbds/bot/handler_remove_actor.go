@@ -11,6 +11,11 @@ type RemoveActorHandler struct{}
 // Handle ...
 func (r RemoveActorHandler) Handle(p packet.Packet, b *Bot, a *actor.Actor) error {
 	removeActor := p.(*packet.RemoveActor)
+	// A despawn can arrive without a separate rider unlink. Continuing to
+	// predict a vehicle that no longer exists disables normal player physics.
+	if removeActor.EntityUniqueID == a.VehicleUniqueID() {
+		a.ClearVehicle()
+	}
 	// RemoveActor carries the unique ID, which is not always equal to the
 	// runtime ID the entity map is keyed on. Looking up by runtime ID left
 	// ghosts whenever the two differed.

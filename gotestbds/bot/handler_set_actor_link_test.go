@@ -195,3 +195,45 @@ func TestAddEntityRecordsSpawnRiderLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveActorClearsOnlyCurrentVehicle(t *testing.T) {
+	a, conn := newRecordingActor(t)
+	mount := entity.NewEnt(a.Position(), nil, 12, -88, "minecraft:horse")
+	unrelated := entity.NewEnt(a.Position(), nil, 13, -99, "minecraft:pig")
+	a.World().AddEntity(mount)
+	a.World().AddEntity(unrelated)
+	link := &packet.SetActorLink{EntityLink: protocol.EntityLink{
+		RiddenEntityUniqueID: mount.UniqueID(),
+		RiderEntityUniqueID:  a.UniqueID(),
+		Type:                 protocol.EntityLinkRider,
+	}}
+	if err := (&SetActorLinkHandler{}).Handle(link, nil, a); err != nil {
+		t.Fatal(err)
+	}
+
+	remove := &RemoveActorHandler{}
+	if err := remove.Handle(&packet.RemoveActor{EntityUniqueID: unrelated.UniqueID()}, nil, a); err != nil {
+		t.Fatal(err)
+	}
+	if a.VehicleUniqueID() != mount.UniqueID() {
+		t.Fatal("unrelated despawn cleared the current vehicle")
+	}
+	if err := remove.Handle(&packet.RemoveActor{EntityUniqueID: mount.UniqueID()}, nil, a); err != nil {
+		t.Fatal(err)
+	}
+	if a.VehicleUniqueID() != 0 {
+		t.Fatalf("despawned vehicle still linked: %d", a.VehicleUniqueID())
+	}
+
+	conn.written = nil
+	a.SendMovement()
+	for _, pk := range conn.written {
+		if auth, ok := pk.(*packet.PlayerAuthInput); ok {
+			if auth.InputData.Load(packet.InputFlagClientPredictedVehicle) {
+				t.Fatal("input still predicts the despawned vehicle")
+			}
+			return
+		}
+	}
+	t.Fatal("no player movement packet sent")
+}
