@@ -25,6 +25,50 @@ import {
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
+interface StillsReadiness {
+  schemaOk: boolean;
+  tick: number;
+  framesReceived: number;
+  lastError: string | null;
+}
+
+function readStillsReadiness(requireReady: boolean): StillsReadiness | null {
+  const viewer = (window as Window & { __viewer?: StillsReadiness }).__viewer;
+  if (!viewer) return null;
+  const { schemaOk, tick, framesReceived, lastError } = viewer;
+  if (requireReady && !(schemaOk && tick > 0)) return null;
+  return { schemaOk, tick, framesReceived, lastError };
+}
+
+export async function waitForStillsReadiness(
+  page: Pick<Page, "waitForFunction" | "evaluate">,
+  log: Pick<Logger, "warn" | "error">,
+): Promise<void> {
+  try {
+    // The stills page may receive state without getting an animation frame.
+    await page.waitForFunction(readStillsReadiness, true, {
+      timeout: 30_000,
+      polling: 250,
+    });
+  } catch (err) {
+    if (!(err instanceof Error) || err.name !== "TimeoutError") throw err;
+    // State can also become ready between the last poll and the deadline.
+    const diag = await page
+      .evaluate(readStillsReadiness, false)
+      .catch(() => null);
+    if (diag?.schemaOk && diag.tick > 0) {
+      log.warn(
+        `capture: stills ready at startup deadline diag=${JSON.stringify(diag)}`,
+      );
+      return;
+    }
+    log.error(
+      `capture: stills readiness timeout diag=${JSON.stringify(diag ?? { missing: true })}`,
+    );
+    throw err;
+  }
+}
+
 export interface HarnessOptions {
   stream: string;
   bot: string;
@@ -317,18 +361,7 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
       stillsPage = fresh;
       wirePageListeners(fresh);
       await fresh.goto(appUrl, { waitUntil: "domcontentloaded" });
-      await fresh.waitForFunction(
-        () => {
-          const v = (
-            window as unknown as {
-              __viewer?: { schemaOk: boolean; tick: number };
-            }
-          ).__viewer;
-          return !!v && v.schemaOk && v.tick > 0;
-        },
-        undefined,
-        { timeout: 30_000 },
-      );
+      await waitForStillsReadiness(fresh, log);
       browserDown = "";
       log.info(
         "capture: page recovery complete; recording continues on new page",
@@ -580,47 +613,7 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
 
   try {
     await stillsPage.goto(appUrl, { waitUntil: "domcontentloaded" });
-    try {
-      await stillsPage.waitForFunction(
-        () => {
-          const v = (
-            window as unknown as {
-              __viewer?: { schemaOk: boolean; tick: number };
-            }
-          ).__viewer;
-          return !!v && v.schemaOk && v.tick > 0;
-        },
-        undefined,
-        { timeout: 30_000 },
-      );
-    } catch (err) {
-      const diag = await stillsPage
-        .evaluate(() => {
-          const v = (
-            window as unknown as {
-              __viewer?: {
-                schemaOk: boolean;
-                tick: number;
-                framesReceived: number;
-                lastError: string | null;
-              };
-            }
-          ).__viewer;
-          if (!v) return { missing: true as const };
-          return {
-            missing: false as const,
-            schemaOk: v.schemaOk,
-            tick: v.tick,
-            framesReceived: v.framesReceived,
-            lastError: v.lastError,
-          };
-        })
-        .catch(() => ({ missing: true as const }));
-      log.error(
-        `capture: stills readiness timeout diag=${JSON.stringify(diag)}`,
-      );
-      throw err;
-    }
+    await waitForStillsReadiness(stillsPage, log);
     log.info(`capture: stills attached at ${appUrl}`);
     stillsReady = true;
     for (const p of pending) enqueue(p.type, p.data, p.at);
