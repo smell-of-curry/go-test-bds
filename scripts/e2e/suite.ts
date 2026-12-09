@@ -7,7 +7,9 @@ import {
   assertEquals,
   assertEventually,
   assertNearPosition,
+  Bot,
   defineSuite,
+  runAction,
   seconds,
   type TestSuite,
 } from "../index";
@@ -193,6 +195,29 @@ export const protocolSuite: TestSuite = defineSuite({
 
         const response = await shown;
         assert(response.canceled, "dismissed modal should report canceled");
+      },
+    },
+    {
+      name: "intentional rejoin replaces the old player session",
+      timeoutMs: seconds(100),
+      async run(ctx) {
+        const original = ctx.bot;
+        const name = original.name;
+        await runAction(
+          original.player,
+          "rejoin",
+          { delay: 1 },
+          { timeoutMs: seconds(15) },
+        );
+        await assertEventually(() => !original.isConnected, {
+          timeoutMs: seconds(30),
+          description: "the original player connection to close",
+        });
+
+        const returned = await Bot.waitForJoin(name, { timeoutMs: seconds(45) });
+        ctx.bots[0] = returned;
+        const state = await returned.getState({ timeoutMs: seconds(15) });
+        assertDefined(state.position, "the replacement client answers actions");
       },
     },
   ],

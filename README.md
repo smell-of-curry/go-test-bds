@@ -140,6 +140,9 @@ Start the bot against BDS, not against a proxy:
 go run . --address 127.0.0.1:19134 --name "Test Bot" --bots 1
 ```
 
+For a NetherNet server such as BDS 26.70, pass its HTTP signaling URL
+(`--address http://127.0.0.1:19132`). A plain `host:port` still uses RakNet.
+
 Flags win, then environment (`GOTESTBDS_ADDRESS`, `GOTESTBDS_BOT_NAME`,
 `GOTESTBDS_BOTS`, `GOTESTBDS_LOG_LEVEL`), then `config.toml`.
 

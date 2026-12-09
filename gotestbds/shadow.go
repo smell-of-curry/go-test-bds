@@ -149,7 +149,7 @@ func (s *Shadow) probe(ctx context.Context) ([]*resource.Pack, error) {
 	s.Logger.Info("shadow probe dialing", "address", s.RemoteAddress, "localPacks", len(local))
 	probeCtx, cancel := context.WithTimeout(ctx, shadowProbeTimeout)
 	defer cancel()
-	conn, err := dialer.DialContext(probeCtx, "raknet", s.RemoteAddress)
+	conn, err := dialRemote(probeCtx, dialer, s.RemoteAddress)
 	if err != nil {
 		return nil, probeFailure("dial", err)
 	}
@@ -326,7 +326,7 @@ func (s *Shadow) serve(ctx context.Context, client *minecraft.Conn) {
 		ClientData:           client.ClientData(),
 		DownloadResourcePack: func(uuid.UUID, string, int, int) bool { return false },
 	}
-	server, err := dialer.DialContext(ctx, "raknet", s.RemoteAddress)
+	server, err := dialRemote(ctx, dialer, s.RemoteAddress)
 	if err != nil {
 		log.Error("shadow server dial", "error", err)
 		_ = client.Close()

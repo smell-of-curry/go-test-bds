@@ -2,7 +2,9 @@ package gotestbds
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft"
@@ -61,8 +63,21 @@ type sessionOpts struct {
 	ready func(*bot.Bot)
 }
 
-// RunCtx runs text with context.
+// dialRemote accepts a NetherNet signaling URL or a RakNet host and port.
+func dialRemote(ctx context.Context, dialer minecraft.Dialer, address string) (*minecraft.Conn, error) {
+	if strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://") {
+		return dialer.DialContext(ctx, "nethernet", address)
+	}
+	return dialer.DialContext(ctx, "raknet", address)
+}
+
+// RunCtx runs the bot until its connection ends or ctx is canceled.
 func (t *Test) RunCtx(ctx context.Context) error {
+	return t.runSession(ctx, false)
+}
+
+// runSession starts a fresh connection, which may replace a session still closing on BDS.
+func (t *Test) runSession(ctx context.Context, reconnecting bool) error {
 	if _, err := actor.ParseItemInteractionTransport(string(t.ItemInteractionTransport)); err != nil {
 		return err
 	}
@@ -81,7 +96,7 @@ func (t *Test) RunCtx(ctx context.Context) error {
 	}
 
 	t.Logger.Debug("dialing", "address", t.RemoteAddress)
-	conn, err := t.Dialer.DialContext(ctx, "raknet", t.RemoteAddress)
+	conn, err := t.dial(ctx, reconnecting)
 	if err != nil {
 		return err
 	}
@@ -109,10 +124,31 @@ func (t *Test) RunCtx(ctx context.Context) error {
 		return err
 	}
 	if t.rejoin {
-		// rejoining...
-		return t.RunCtx(ctx)
+		return t.runSession(ctx, true)
 	}
 	return nil
+}
+
+// dial gives BDS time to retire the old connection after an intentional rejoin.
+func (t *Test) dial(ctx context.Context, reconnecting bool) (*minecraft.Conn, error) {
+	if !reconnecting {
+		return dialRemote(ctx, t.Dialer, t.RemoteAddress)
+	}
+
+	// Bedrock negotiates and downloads resource packs as part of the dial.
+	reconnectCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	for {
+		conn, err := dialRemote(reconnectCtx, t.Dialer, t.RemoteAddress)
+		if err == nil {
+			return conn, nil
+		}
+		select {
+		case <-reconnectCtx.Done():
+			return nil, fmt.Errorf("reconnect to Bedrock: %w", err)
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // prepare fills logger, instruction pull, and prefix defaults.
