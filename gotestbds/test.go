@@ -3,6 +3,7 @@ package gotestbds
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft"
@@ -61,7 +62,15 @@ type sessionOpts struct {
 	ready func(*bot.Bot)
 }
 
-// RunCtx runs text with context.
+// dialRemote accepts a NetherNet signaling URL or a RakNet host and port.
+func dialRemote(ctx context.Context, dialer minecraft.Dialer, address string) (*minecraft.Conn, error) {
+	if strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://") {
+		return dialer.DialContext(ctx, "nethernet", address)
+	}
+	return dialer.DialContext(ctx, "raknet", address)
+}
+
+// RunCtx runs the bot with a cancellable context.
 func (t *Test) RunCtx(ctx context.Context) error {
 	if _, err := actor.ParseItemInteractionTransport(string(t.ItemInteractionTransport)); err != nil {
 		return err
@@ -81,7 +90,7 @@ func (t *Test) RunCtx(ctx context.Context) error {
 	}
 
 	t.Logger.Debug("dialing", "address", t.RemoteAddress)
-	conn, err := t.Dialer.DialContext(ctx, "raknet", t.RemoteAddress)
+	conn, err := dialRemote(ctx, t.Dialer, t.RemoteAddress)
 	if err != nil {
 		return err
 	}

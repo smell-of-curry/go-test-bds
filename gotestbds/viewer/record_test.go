@@ -85,7 +85,7 @@ func TestRecorderWritesReplayableSSE(t *testing.T) {
 	if err := json.Unmarshal(takeRaw, &take); err != nil {
 		t.Fatal(err)
 	}
-	if take.CacheDir == "" || take.BaselineTag != "v1.26.60" || take.Protocol != "1.26.60" || take.StartTime == "" {
+	if take.CacheDir == "" || take.BaselineTag != "v1.26.60" || take.Protocol != protocol.CurrentVersion || take.StartTime == "" {
 		t.Fatalf("take %+v", take)
 	}
 	if len(take.Bots) != 1 || take.Bots[0] != "Cam" {
