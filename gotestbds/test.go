@@ -135,7 +135,8 @@ func (t *Test) dial(ctx context.Context, reconnecting bool) (*minecraft.Conn, er
 		return dialRemote(ctx, t.Dialer, t.RemoteAddress)
 	}
 
-	reconnectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Bedrock negotiates and downloads resource packs as part of the dial.
+	reconnectCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	for {
 		conn, err := dialRemote(reconnectCtx, t.Dialer, t.RemoteAddress)
