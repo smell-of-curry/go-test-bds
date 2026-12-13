@@ -20,11 +20,20 @@ func (n testNetherNet) DialContextIdentity(ctx context.Context, address, token s
 	})
 }
 
-// dialTransport uses the upstream NetherNet default of 15 seconds per handshake.
+// PingContext bounds the optional status probe that runs before signaling.
+func (n testNetherNet) PingContext(ctx context.Context, address string) ([]byte, error) {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return n.NetherNet.PingContext(probe, address)
+}
+
+// dialTransport budgets up to 40 seconds for three handshakes and two pauses.
+// Including the optional probe, a late success can still leave 47 seconds
+// for Bedrock login and resource packs on a fresh 90-second rejoin.
 // Each retry uses a fresh peer and keeps the caller's deadline for the whole join.
 func dialTransport(ctx context.Context, dial func(context.Context) (net.Conn, error)) (net.Conn, error) {
 	for attempt := 1; ; attempt++ {
-		handshake, cancel := context.WithTimeout(ctx, 15*time.Second)
+		handshake, cancel := context.WithTimeout(ctx, 12*time.Second)
 		conn, err := dial(handshake)
 		timedOut := errors.Is(handshake.Err(), context.DeadlineExceeded)
 		cancel()

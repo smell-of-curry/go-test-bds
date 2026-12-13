@@ -14,18 +14,20 @@ func TestTransportRetriesBeforePackDeadline(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 		defer cancel()
 		calls := 0
+		time.Sleep(3 * time.Second) // optional status probe
 		client, server := net.Pipe()
 		defer client.Close()
 		defer server.Close()
 		conn, err := dialTransport(ctx, func(attempt context.Context) (net.Conn, error) {
 			calls++
-			if calls == 1 {
+			if calls < 3 {
 				<-attempt.Done()
 				return nil, attempt.Err()
 			}
+			time.Sleep(11 * time.Second)
 			return client, nil
 		})
-		if err != nil || conn != client || calls != 2 {
+		if err != nil || conn != client || calls != 3 {
 			t.Fatalf("join after a stalled handshake: %v, attempts %d", err, calls)
 		}
 		time.Sleep(46 * time.Second)
