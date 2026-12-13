@@ -8,6 +8,7 @@ import {
 } from "../../client";
 import { INSTRUCTION_PREFIX, msToTicks, STATUS_PREFIX } from "../../protocol";
 import {
+  advanceTicks,
   createFakePlayer,
   dispatchChatSend,
   driveUntil,
@@ -57,6 +58,27 @@ describe("client", () => {
   afterEach(() => {
     cancelAllInstructions("test teardown");
     resetFakeSystem();
+  });
+
+  it("does not time out again after an instruction cannot be sent", async () => {
+    const disconnected = new Error("invalid player after rejoin");
+    const stale = {
+      ...bot,
+      sendMessage() {
+        throw disconnected;
+      },
+    };
+    const live = runAction(bot as unknown as Player, "chat", {
+      message: "active",
+    });
+    await assert.rejects(
+      runAction(stale as unknown as Player, "pullArtifacts", {}),
+      (error) => error === disconnected,
+    );
+    replyToLatest(bot, "success");
+    assert.equal((await live).status, "success");
+    advanceTicks(msToTicks(20_000) + 11);
+    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 
   it("resolves concurrent in-flight requests by id", async () => {

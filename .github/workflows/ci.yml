@@ -158,7 +158,7 @@ jobs:
         id: bds
         env:
           BDS_LINKS_API: https://net-secondary.web.minecraft-services.net/api/v1.0/download/links
-          BDS_FALLBACK_URL: https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.60.6.zip
+          BDS_FALLBACK_URL: https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.70.3.zip
           BDS_UA: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36
         run: |
           set -euo pipefail
@@ -195,11 +195,6 @@ jobs:
           set_prop online-mode false
           set_prop allow-list false
           set_prop server-port 19132
-          set_prop server-portv6 19133
-          # 1.26.50+ ships transport=nethernet by default (dual-stack signaling
-          # on server-port). Bots dial RakNet with no Xbox identity, so force
-          # the classic UDP listener.
-          set_prop transport raknet
           set_prop view-distance 4
           set_prop tick-distance 4
           set_prop max-threads 2
@@ -210,7 +205,7 @@ jobs:
           set_prop content-log-file-enabled true
           set_prop content-log-console-output-enabled true
           set_prop script-debugger-enabled false
-          grep -E '^(online-mode|allow-list|server-port|level-name|view-distance|transport)=' "$PROP"
+          grep -E '^(online-mode|allow-list|server-port|level-name|view-distance)=' "$PROP"
 
       - name: Run e2e against live BDS
         run: |
@@ -318,7 +313,7 @@ jobs:
 
           RUN_ID="ci-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
           mkdir -p artefacts
-          ./bin/gotestbds --address 127.0.0.1:19132 --name TestBot --bots 1 --log-level info \
+          ./bin/gotestbds --address http://127.0.0.1:19132 --name TestBot --bots 1 --log-level info \
             --viewer --viewer-address 127.0.0.1:19140 \
             --viewer-artifacts "$PWD/artefacts" --viewer-app "$PWD/viewer/dist" \
             > bot.log 2>&1 &
