@@ -66,7 +66,7 @@ type sessionOpts struct {
 // dialRemote accepts a NetherNet signaling URL or a RakNet host and port.
 func dialRemote(ctx context.Context, dialer minecraft.Dialer, address string) (*minecraft.Conn, error) {
 	if strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://") {
-		return dialer.DialContext(ctx, "nethernet", address)
+		return dialer.DialContextNetwork(ctx, testNetherNet{minecraft.NetherNet{Log: dialer.ErrorLog}}, address)
 	}
 	return dialer.DialContext(ctx, "raknet", address)
 }
