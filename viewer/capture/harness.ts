@@ -43,11 +43,14 @@ function readStillsReadiness(requireReady: boolean): StillsReadiness | null {
 export async function waitForStillsReadiness(
   page: Pick<Page, "waitForFunction" | "evaluate">,
   log: Pick<Logger, "warn" | "error">,
+  phase: "join" | "recovery" = "join",
 ): Promise<void> {
   try {
     // The stills page may receive state without getting an animation frame.
     await page.waitForFunction(readStillsReadiness, true, {
-      timeout: 30_000,
+      // The bot can be listed before a slow resource pack finishes loading.
+      // Only the initial connection needs the full join window.
+      timeout: phase === "join" ? 90_000 : 30_000,
       polling: 250,
     });
   } catch (err) {
@@ -361,7 +364,7 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
       stillsPage = fresh;
       wirePageListeners(fresh);
       await fresh.goto(appUrl, { waitUntil: "domcontentloaded" });
-      await waitForStillsReadiness(fresh, log);
+      await waitForStillsReadiness(fresh, log, "recovery");
       browserDown = "";
       log.info(
         "capture: page recovery complete; recording continues on new page",
