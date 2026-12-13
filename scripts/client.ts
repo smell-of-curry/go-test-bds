@@ -247,9 +247,18 @@ export async function runAction<T extends InstructionAction, TData = unknown>(
       reject,
       timeoutHandle,
     });
-  });
 
-  bot.sendMessage(encodeInstruction({ id, action, parameters, timeoutMs }));
+    // A rejoin can invalidate the entity before the instruction is sent.
+    // Reject the same promise the caller awaits and retire this request only.
+    try {
+      bot.sendMessage(encodeInstruction({ id, action, parameters, timeoutMs }));
+    } catch (error) {
+      pending.delete(id);
+      dropPartBuffer(botId, id);
+      system.clearRun(timeoutHandle);
+      reject(error);
+    }
+  });
 
   const envelope = await result;
   if (envelope.status !== "success") {
