@@ -3,6 +3,7 @@ package actor
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -11,6 +12,7 @@ import (
 // NewForm ...
 func NewForm(data []byte, id uint32, conn Conn) (*Form, error) {
 	f := &Form{id: id, conn: conn}
+	f.receipt.Bytes = len(data)
 
 	err := json.Unmarshal(data, f)
 	return f, err
@@ -18,11 +20,13 @@ func NewForm(data []byte, id uint32, conn Conn) (*Form, error) {
 
 // Form ...
 type Form struct {
-	conn     Conn
-	used     bool
-	id       uint32
-	formType FormType
-	title    string
+	conn        Conn
+	used        bool
+	id          uint32
+	formType    FormType
+	title       string
+	receipt     FormReceipt
+	submittedAt time.Time
 	// raw keeps the payload the server sent. A form that parses into something
 	// unusable is only diagnosable from its original JSON, and the bot sees
 	// whatever shape the addon under test chose to send.
@@ -161,7 +165,55 @@ func (f *Form) submit(data any) error {
 		response.CancelReason = protocol.Option(uint8(packet.ModalFormCancelReasonUserClosed))
 	}
 
-	return f.conn.WritePacket(response)
+	sent := time.Now()
+	if err := f.conn.WritePacket(response); err != nil {
+		return err
+	}
+	if data != nil {
+		f.submittedAt = sent
+	}
+	return nil
+}
+
+// FormReceipt is deliberately small enough for one status message, even for
+// large forms. Bytes is the JSON payload size before compression.
+type FormReceipt struct {
+	Sequence    uint64   `json:"sequence"`
+	Bytes       int      `json:"bytes"`
+	ButtonCount int      `json:"buttonCount"`
+	ElapsedMs   *float64 `json:"elapsedMs,omitempty"`
+}
+
+// recordReceipt compares two bot-local monotonic timestamps. Ignore an
+// already queued packet, a closed form or an unsuccessful write.
+func (f *Form) recordReceipt(previous *Form, at time.Time) {
+	f.receipt.Sequence = 1
+	switch f.Type() {
+	case FormTypeMenu:
+		f.receipt.ButtonCount = len(f.f.Buttons)
+	case FormTypeModal:
+		f.receipt.ButtonCount = 2
+	}
+	if previous == nil {
+		return
+	}
+	f.receipt.Sequence += previous.receipt.Sequence
+	if !previous.submittedAt.IsZero() && !at.Before(previous.submittedAt) {
+		ms := float64(at.Sub(previous.submittedAt)) / float64(time.Millisecond)
+		f.receipt.ElapsedMs = &ms
+	}
+}
+
+// Receipt returns metadata for this form. Only report a duration when the
+// caller identifies the exact preceding form and the bot submitted it.
+func (f *Form) Receipt(after uint64) (FormReceipt, error) {
+	result := f.receipt
+	if after == 0 {
+		result.ElapsedMs = nil
+	} else if result.Sequence != after+1 || result.ElapsedMs == nil {
+		return FormReceipt{}, fmt.Errorf("cannot time form %d from response to form %d", result.Sequence, after)
+	}
+	return result, nil
 }
 
 // formInternals ...

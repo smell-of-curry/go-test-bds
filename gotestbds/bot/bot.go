@@ -237,6 +237,10 @@ func (b *Bot) handlePackets() {
 			_ = b.Close()
 			return
 		}
+		// Stamp only forms, before a busy tick loop can delay their delivery.
+		if request, ok := pk.(*packet.ModalFormRequest); ok {
+			pk = &receivedForm{ModalFormRequest: request, at: time.Now()}
+		}
 		if !b.enqueuePacket(pk) {
 			return
 		}

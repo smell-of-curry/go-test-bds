@@ -17,6 +17,7 @@ import type {
   BotState,
   ClickedFormButton,
   Face,
+  FormReceipt,
   NearbyEntities,
   NearbyEntity,
   OpenForm,
@@ -580,6 +581,28 @@ export class Bot {
       this.player,
       "waitForForm",
       { timeoutMs },
+      { timeoutMs: timeoutMs + 15_000 },
+    );
+  }
+
+  /**
+   * Waits for an open form without fetching its contents or answering it.
+   * Pass the previous receipt's sequence after clicking to time the transition
+   * on the bot's clock, excluding the status bridge and client rendering.
+   *
+   * @param afterSequence The submitted form's sequence, or zero for metadata only.
+   * @param timeoutMs How long the bot should wait. Defaults to 15 000.
+   * @returns Metadata and, when requested, elapsed time to the next packet.
+   * @throws {InstructionError} on timeout or a missing or stale submission.
+   */
+  async waitForFormReceipt(
+    afterSequence = 0,
+    timeoutMs = 15_000,
+  ): Promise<FormReceipt> {
+    return runActionForData<"waitForFormReceipt", FormReceipt>(
+      this.player,
+      "waitForFormReceipt",
+      { timeoutMs, afterSequence },
       { timeoutMs: timeoutMs + 15_000 },
     );
   }

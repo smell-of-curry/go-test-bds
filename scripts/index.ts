@@ -82,6 +82,7 @@ export type {
   Face,
   FormButtonContent,
   FormElementContent,
+  FormReceipt,
   MovementInput,
   NearbyEntities,
   NearbyEntity,

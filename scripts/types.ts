@@ -80,6 +80,18 @@ export interface FormElementContent {
   [key: string]: unknown;
 }
 
+/** Compact metadata for an open form, without its text or images. */
+export interface FormReceipt {
+  /** Monotonically increasing per bot session, independent of form IDs. */
+  sequence: number;
+  /** Byte length of the server's uncompressed form JSON. */
+  bytes: number;
+  /** Menu button count, two for modal forms, zero for custom forms. */
+  buttonCount: number;
+  /** Bot response write to next form packet read. Only present for timed transitions. */
+  elapsedMs?: number;
+}
+
 /**
  * Result of the `getForm` and `waitForForm` instructions: the form the bot
  * currently has open, or `null` when it has none.

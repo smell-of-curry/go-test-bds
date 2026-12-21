@@ -282,6 +282,12 @@ export interface WaitForForm {
   timeoutMs: number;
 }
 
+/** WaitForFormReceipt returns metadata without copying form contents. */
+export interface WaitForFormReceipt {
+  timeoutMs: number;
+  afterSequence: number;
+}
+
 /** WaitForMessage blocks until a received message matches contains and/or regex. */
 export interface WaitForMessage {
   contains: string;
@@ -339,6 +345,7 @@ export type InstructionAction =
   | "toggleCrafterSlot"
   | "viewerMark"
   | "waitForForm"
+  | "waitForFormReceipt"
   | "waitForMessage";
 
 export interface InstructionParametersByAction {
@@ -391,6 +398,7 @@ export interface InstructionParametersByAction {
   toggleCrafterSlot: ToggleCrafterSlot;
   viewerMark: ViewerMark;
   waitForForm: WaitForForm;
+  waitForFormReceipt: WaitForFormReceipt;
   waitForMessage: WaitForMessage;
 }
 
@@ -444,4 +452,5 @@ export type InstructionPayload =
   | { action: "toggleCrafterSlot"; parameters: ToggleCrafterSlot }
   | { action: "viewerMark"; parameters: ViewerMark }
   | { action: "waitForForm"; parameters: WaitForForm }
+  | { action: "waitForFormReceipt"; parameters: WaitForFormReceipt }
   | { action: "waitForMessage"; parameters: WaitForMessage };

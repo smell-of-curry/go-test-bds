@@ -523,6 +523,13 @@ func (a *Actor) ReceiveMessage(message string, parameters ...string) {
 
 // ReceiveForm makes Actor receive Form.
 func (a *Actor) ReceiveForm(form *Form) {
+	a.ReceiveFormAt(form, time.Now())
+}
+
+// ReceiveFormAt records when the connection returned a form, before the
+// packet queue, JSON parsing, viewer or status channel can add latency.
+func (a *Actor) ReceiveFormAt(form *Form, at time.Time) {
+	form.recordReceipt(a.lastForm, at)
 	ctx := event.C(a)
 	a.Handler().HandleReceiveForm(ctx, form)
 	if !form.used && !ctx.Cancelled() {

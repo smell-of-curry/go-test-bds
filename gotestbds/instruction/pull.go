@@ -144,6 +144,7 @@ func DefaultPull(callbacker Callbacker) *Pull {
 	pull.Register(create[GetNearbyEntities]())
 	pull.Register(create[GetMessages]())
 	pull.Register(create[WaitForForm]())
+	pull.Register(create[WaitForFormReceipt]())
 	pull.Register(create[WaitForMessage]())
 	pull.Register(create[ClickFormButton]())
 	// Registered hubless so a suite that hovers before clicking still works

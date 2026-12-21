@@ -91,6 +91,10 @@ export const protocolSuite: TestSuite = defineSuite({
 
         // Show without awaiting — the bot must answer before show() resolves.
         const shown = form.show(ctx.bot.player);
+        const before = await ctx.bot.waitForFormReceipt(0, seconds(15));
+        assertEquals(before.buttonCount, 2, "first receipt button count");
+        assert(before.bytes > 0, "first receipt includes a payload size");
+        assert(before.elapsedMs === undefined, "initial receipt has no timing");
         const open = await ctx.bot.waitForForm(seconds(15));
         assertContains(open.title, "GoTestBDS E2E", "open form title");
         const clicked = await ctx.bot.clickButton("Confirm");
@@ -99,6 +103,27 @@ export const protocolSuite: TestSuite = defineSuite({
         const response = await shown;
         assert(!response.canceled, "form response should not be canceled");
         assertEquals(response.selection, 0, "Confirm is button index 0");
+
+        const next = new ActionFormData()
+          .title("Confirmed")
+          .button("Done")
+          .show(ctx.bot.player);
+        const after = await ctx.bot.waitForFormReceipt(
+          before.sequence,
+          seconds(15),
+        );
+        assertEquals(after.sequence, before.sequence + 1, "next form sequence");
+        assertDefined(after.elapsedMs, "bot measured the transition");
+        assert(after.elapsedMs >= 0, "bot measured a nonnegative duration");
+        assertEquals(after.buttonCount, 1, "second receipt button count");
+        const confirmation = await ctx.bot.waitForForm(seconds(15));
+        assertContains(
+          confirmation.title,
+          "Confirmed",
+          "receipt leaves the form open",
+        );
+        await ctx.bot.closeForm();
+        await next;
 
         // No-op without a viewer, which is how this suite usually runs.
         await ctx.screenshot("form-answered");
@@ -214,7 +239,9 @@ export const protocolSuite: TestSuite = defineSuite({
           description: "the original player connection to close",
         });
 
-        const returned = await Bot.waitForJoin(name, { timeoutMs: seconds(45) });
+        const returned = await Bot.waitForJoin(name, {
+          timeoutMs: seconds(45),
+        });
         ctx.bots[0] = returned;
         const state = await returned.getState({ timeoutMs: seconds(15) });
         assertDefined(state.position, "the replacement client answers actions");
