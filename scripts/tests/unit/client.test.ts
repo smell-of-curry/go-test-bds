@@ -7,6 +7,7 @@ import {
   InstructionError,
   runAction,
 } from "../../client";
+import { Bot } from "../../bot";
 import { INSTRUCTION_PREFIX, msToTicks, STATUS_PREFIX } from "../../protocol";
 import {
   advanceTicks,
@@ -15,6 +16,7 @@ import {
   driveUntil,
   type FakePlayer,
   resetFakeSystem,
+  world,
 } from "../fixtures/minecraftServer";
 
 /**
@@ -115,6 +117,43 @@ describe("client", () => {
     };
     replyToLatest(bot, "success", { data });
     assert.deepEqual(await pending, data);
+  });
+
+  it("records an entire rejoin between two polls and releases both subscriptions", async () => {
+    const original = new Bot(bot as unknown as Player);
+    const other = createFakePlayer("Other");
+    const returned = createFakePlayer(bot.name, bot.id);
+    const { playerLeave, playerSpawn } = world.afterEvents;
+    const result = original.rejoin();
+    replyToLatest(bot, "success");
+    playerLeave.dispatch({ playerId: other.id, playerName: other.name });
+    playerSpawn.dispatch({ player: returned, initialSpawn: true });
+    playerLeave.dispatch({ playerId: bot.id, playerName: bot.name });
+    playerSpawn.dispatch({ player: other, initialSpawn: true });
+    playerSpawn.dispatch({ player: bot, initialSpawn: false });
+    playerSpawn.dispatch({ player: returned, initialSpawn: true });
+    const fresh = await driveUntil(result, 30);
+    assert.equal(fresh.player, returned);
+    assert.equal(playerSpawn.size, 0);
+    assert.equal(playerLeave.size, 0);
+  });
+
+  it("rejects a respawn or another client's join and cleans up on timeout", async () => {
+    const result = new Bot(bot as unknown as Player).rejoin({
+      joinTimeoutMs: 250,
+    });
+    replyToLatest(bot, "success");
+    const { playerLeave, playerSpawn } = world.afterEvents;
+    playerSpawn.dispatch({ player: bot, initialSpawn: true });
+    playerLeave.dispatch({ playerId: bot.id, playerName: bot.name });
+    playerSpawn.dispatch({ player: bot, initialSpawn: false });
+    playerSpawn.dispatch({
+      player: createFakePlayer("Other"),
+      initialSpawn: true,
+    });
+    await assert.rejects(driveUntil(result, 50), /replacement initial spawn/);
+    assert.equal(playerSpawn.size, 0);
+    assert.equal(playerLeave.size, 0);
   });
 
   it("does not time out again after an instruction cannot be sent", async () => {

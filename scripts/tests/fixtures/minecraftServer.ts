@@ -34,6 +34,10 @@ export class FakeEventSignal<T> {
     for (const listener of [...this.listeners]) listener(event);
   }
 
+  get size(): number {
+    return this.listeners.size;
+  }
+
   /** Drops every subscriber. */
   clear(): void {
     this.listeners.clear();
@@ -184,7 +188,14 @@ export const world = {
   },
   afterEvents: {
     // Present so TemporaryCallback / future tests can subscribe without crashing.
-    playerSpawn: new FakeEventSignal<{ player: FakePlayer }>(),
+    playerSpawn: new FakeEventSignal<{
+      player: FakePlayer;
+      initialSpawn?: boolean;
+    }>(),
+    playerLeave: new FakeEventSignal<{
+      playerId: string;
+      playerName: string;
+    }>(),
   },
   /**
    * @returns Currently registered fake players.

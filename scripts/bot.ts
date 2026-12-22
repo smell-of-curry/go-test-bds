@@ -131,6 +131,68 @@ export class Bot {
   }
 
   /**
+   * Request a reconnect and return a wrapper for the next initial spawn.
+   * Leave and rejoin can both happen between two polls of player.isValid.
+   * Subscribe first so a fast reconnect cannot erase the evidence of leaving.
+   * @param options Action, disconnect and replacement-spawn deadlines in ms.
+   * @returns A fresh bot for the same name after the original session leaves.
+   */
+  async rejoin(
+    options: {
+      actionTimeoutMs?: number;
+      leaveTimeoutMs?: number;
+      joinTimeoutMs?: number;
+    } = {},
+  ): Promise<Bot> {
+    const name = this.name;
+    const id = this.player.id;
+    let left = false;
+    let replacement: Player | undefined;
+    const leave = world.afterEvents.playerLeave.subscribe((event) => {
+      if (event.playerId === id && event.playerName === name) left = true;
+    });
+    try {
+      const spawn = world.afterEvents.playerSpawn.subscribe((event) => {
+        if (
+          left &&
+          event.initialSpawn &&
+          event.player.isValid &&
+          event.player.name === name
+        )
+          replacement = event.player;
+      });
+      try {
+        await runAction(
+          this.player,
+          "rejoin",
+          { delay: 1 },
+          this.opts(
+            options.actionTimeoutMs === undefined
+              ? undefined
+              : { timeoutMs: options.actionTimeoutMs },
+          ),
+        );
+        await waitForValue(() => (left ? true : undefined), {
+          timeoutMs: options.leaveTimeoutMs ?? 10_000,
+          description: "the original player leave event",
+        });
+        const player = await waitForValue(
+          () => (replacement?.isValid ? replacement : undefined),
+          {
+            timeoutMs: options.joinTimeoutMs ?? 90_000,
+            description: "the same client's replacement initial spawn",
+          },
+        );
+        return new Bot(player, this.defaults);
+      } finally {
+        world.afterEvents.playerSpawn.unsubscribe(spawn);
+      }
+    } finally {
+      world.afterEvents.playerLeave.unsubscribe(leave);
+    }
+  }
+
+  /**
    * Returns the bot for a name if it is already online.
    *
    * @param name Exact player name.
