@@ -102,8 +102,12 @@ func (t *Test) runSession(ctx context.Context, reconnecting bool) error {
 	}
 	t.Logger.Debug("connected", "address", t.RemoteAddress)
 
-	err = conn.DoSpawn()
+	// Keep the existing one-minute spawn cap while respecting runner cancellation.
+	spawnCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	err = conn.DoSpawnContext(spawnCtx)
+	cancel()
 	if err != nil {
+		_ = conn.Close()
 		return err
 	}
 	t.Logger.Debug("spawned", "address", t.RemoteAddress)

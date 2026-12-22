@@ -16,6 +16,24 @@ export interface FixtureServer {
   close: () => Promise<void>;
 }
 
+/**
+ * Stops a fixture HTTP server and destroys any live or half-open requests.
+ * Ending SSE responses alone leaves reconnects and connections without a
+ * complete HTTP header able to keep server.close() pending indefinitely.
+ *
+ * @param server - Fixture HTTP server.
+ * @returns Resolves when the listener and its connections are closed.
+ */
+export function closeFixtureHttpServer(server: Server): Promise<void> {
+  const stopped = new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+  // Stop accepting before destroying connections, so no new request can race
+  // between the last SSE close and the listener shutdown.
+  server.closeAllConnections();
+  return stopped;
+}
+
 export type JsonlFrame = { type: string; [key: string]: unknown };
 
 /**
@@ -172,10 +190,9 @@ export async function startFixtureServer(
   return {
     url: base,
     streamUrl: `${base}/stream?bot=TestBot`,
-    close: () =>
-      new Promise((resolve, reject) => {
-        stream.closeAll();
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
+    close: () => {
+      stream.closeAll();
+      return closeFixtureHttpServer(server);
+    },
   };
 }
