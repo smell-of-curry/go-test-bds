@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -168,16 +169,24 @@ func (p *Pack) Files() map[string]string {
 
 // Info is the JSON shape of GET /packs entries.
 type Info struct {
-	ID        string `json:"id"`
-	UUID      string `json:"uuid"`
-	Version   string `json:"version"`
-	Name      string `json:"name"`
-	Priority  int    `json:"priority"`
-	FileCount int    `json:"fileCount"`
+	ID        string   `json:"id"`
+	UUID      string   `json:"uuid"`
+	Version   string   `json:"version"`
+	Name      string   `json:"name"`
+	Priority  int      `json:"priority"`
+	FileCount int      `json:"fileCount"`
+	UIFiles   []string `json:"uiFiles"` // complete UI JSON inventory for this active pack layer
 }
 
 // Info returns the public pack descriptor.
 func (p *Pack) Info() Info {
+	uiFiles := make([]string, 0)
+	for file := range p.files {
+		if strings.HasPrefix(file, "ui/") && strings.HasSuffix(file, ".json") {
+			uiFiles = append(uiFiles, file)
+		}
+	}
+	sort.Strings(uiFiles)
 	return Info{
 		ID:        p.ID,
 		UUID:      p.UUID,
@@ -185,5 +194,6 @@ func (p *Pack) Info() Info {
 		Name:      p.Name,
 		Priority:  p.Priority,
 		FileCount: p.FileCount(),
+		UIFiles:   uiFiles,
 	}
 }

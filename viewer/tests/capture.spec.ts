@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   type JsonlFrame,
@@ -232,13 +233,12 @@ async function startFakeBot(): Promise<FakeBot> {
         waiters.push({ pred, resolve });
       });
     },
-    close: () =>
-      new Promise((resolve, reject) => {
-        stream.closeAll();
-        server.close((err) => {
-          void vite.close().then(() => (err ? reject(err) : resolve()), reject);
-        });
-      }),
+    close: async () => {
+      stream.closeAll();
+      const closingVite = vite.close();
+      vite.httpServer?.closeAllConnections();
+      await Promise.all([closeFixtureHttpServer(server), closingVite]);
+    },
   };
 }
 

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
 import type { ViewerHandle } from "../src/debug";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   startFixtureServer,
@@ -65,6 +66,8 @@ function nearDark(rgb: [number, number, number], tol = 25): boolean {
 interface GatedApp {
   url: string;
   releasePacks: () => void;
+  releaseKeyframe: () => void;
+  readonly prematurePackReads: number;
   close: () => Promise<void>;
 }
 
@@ -73,15 +76,23 @@ interface GatedApp {
  * `releasePacks()` so the loading screen can be observed.
  *
  * @param holdPacks - When true, `/packs/index` waits on a latch.
- * @returns app URL and release handle.
+ * @param holdKeyframe - Simulate slow live pack ingestion before the world is sent.
+ * @returns app URL and release handles.
  */
-async function startGatedAssetApp(holdPacks: boolean): Promise<GatedApp> {
+async function startGatedAssetApp(
+  holdPacks: boolean,
+  holdKeyframe = false,
+): Promise<GatedApp> {
   const all = loadJsonlFrames();
   const hello = all.find((f) => f.type === "hello");
   const keyframe = all.find((f) => f.type === "keyframe");
   if (!hello || !keyframe) throw new Error("testdata missing hello/keyframe");
 
-  const stream = createPushableStream([hello, keyframe]);
+  const stream = createPushableStream(
+    holdKeyframe ? [hello] : [hello, keyframe],
+  );
+  let keyframeReleased = !holdKeyframe;
+  let prematurePackReads = 0;
   const assets = await startTerrainAssetServer(buildFixturePack());
 
   let release!: () => void;
@@ -133,6 +144,7 @@ async function startGatedAssetApp(holdPacks: boolean): Promise<GatedApp> {
       url.pathname.startsWith("/pack/") ||
       url.pathname.startsWith("/asset/")
     ) {
+      if (!keyframeReleased) prematurePackReads++;
       if (url.pathname === "/packs/index" || url.pathname === "/packs") {
         await gate;
       }
@@ -155,16 +167,24 @@ async function startGatedAssetApp(holdPacks: boolean): Promise<GatedApp> {
   return {
     url,
     releasePacks: () => release(),
-    close: () =>
-      new Promise((resolve, reject) => {
-        stream.closeAll();
-        server.close((err) => {
-          void Promise.all([vite.close(), assets.close()]).then(
-            () => (err ? reject(err) : resolve()),
-            reject,
-          );
-        });
-      }),
+    releaseKeyframe: () => {
+      keyframeReleased = true;
+      stream.broadcast(keyframe);
+    },
+    get prematurePackReads() {
+      return prematurePackReads;
+    },
+    close: async () => {
+      release();
+      stream.closeAll();
+      const closingVite = vite.close();
+      vite.httpServer?.closeAllConnections();
+      await Promise.all([
+        closeFixtureHttpServer(server),
+        closingVite,
+        assets.close(),
+      ]);
+    },
   };
 }
 
@@ -326,6 +346,38 @@ test("working packs: loading screen first, world after assetsSettled", async ({
     app.releasePacks();
     await page.close().catch(() => undefined);
     await app.close();
+  }
+});
+
+test("live viewer does not snapshot a pack index before a slow first keyframe", async ({
+  page,
+}) => {
+  const app = await startGatedAssetApp(false, true);
+  try {
+    await page.clock.install({ time: new Date() });
+    await page.goto(app.url, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.__viewer?.schemaOk === true);
+    // Advance beyond the former five-second fallback while the server still
+    // has no authoritative world. Even the HUD/font loader must wait.
+    await page.clock.fastForward(6_000);
+    expect(app.prematurePackReads).toBe(0);
+    expect(await page.evaluate(() => window.__viewer?.assetsSettled)).toBe(
+      false,
+    );
+
+    app.releaseKeyframe();
+    await page.waitForFunction(
+      () => {
+        const v = window.__viewer;
+        return !!v && v.tick >= 100 && v.assetsSettled;
+      },
+      undefined,
+      { timeout: 30_000 },
+    );
+    expect(app.prematurePackReads).toBe(0);
+    expect(await page.evaluate(() => window.__viewer?.jsonUiReady)).toBe(true);
+  } finally {
+    await Promise.all([page.close().catch(() => undefined), app.close()]);
   }
 });
 

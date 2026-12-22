@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   type JsonlFrame,
@@ -62,7 +63,7 @@ async function startHarness(): Promise<Harness> {
   const vite: ViteDevServer = await createServer({
     root: viewerRoot,
     configFile: join(viewerRoot, "vite.config.ts"),
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
   });
   await vite.listen();
   const base = vite.resolvedUrls?.local[0];
@@ -91,16 +92,9 @@ async function startHarness(): Promise<Harness> {
     broadcast: (frame) => stream.broadcast(frame),
     close: async () => {
       stream.closeAll();
-      await Promise.race([
-        new Promise<void>((resolve, reject) =>
-          http.close((err) => (err ? reject(err) : resolve())),
-        ),
-        new Promise<void>((r) => setTimeout(r, 2_000)),
-      ]).catch(() => undefined);
-      await Promise.race([
-        vite.close(),
-        new Promise<void>((r) => setTimeout(r, 2_000)),
-      ]).catch(() => undefined);
+      const closingVite = vite.close();
+      vite.httpServer?.closeAllConnections();
+      await Promise.all([closeFixtureHttpServer(http), closingVite]);
     },
   };
 }

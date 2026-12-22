@@ -14,9 +14,8 @@ import { ParticleRegistry, ParticleSystem } from "./particles";
 import type { Actor, Frame } from "./protocol";
 import { LOADING_CLEAR, ViewerScene } from "./scene";
 import { SnapshotStream, streamUrlFromSearch } from "./stream";
-import { Store } from "./store";
+import { Store, type WorldState } from "./store";
 import { createTexturedMesher } from "./terrain";
-import { ensureMojangles } from "./ui/mojangles";
 import { initHud } from "./ui";
 import { createJsonUiRuntime } from "./ui/jsonui/runtime";
 import { initWaypointStrip } from "./ui/waypointStrip";
@@ -31,6 +30,13 @@ const crosshairEl = document.getElementById("crosshair") as HTMLElement;
 const loadingEl = document.getElementById("loading") as HTMLElement;
 
 const pageParams = new URLSearchParams(location.search);
+const streamUrl = streamUrlFromSearch(location.search);
+let assetBaseUrl = location.origin;
+try {
+  assetBaseUrl = new URL(streamUrl, location.origin).origin;
+} catch {
+  /* malformed stream URL will be reported by the stream */
+}
 /** Offline frame-exact render. See film/ and PROTOCOL.md `film`. */
 const filmMode = pageParams.get("film") === "1";
 const filmHud =
@@ -65,13 +71,20 @@ if (filmMode) scene.renderer.setPixelRatio(1);
  */
 type AssetsPhase = "loading" | "ready" | "failed";
 let assetsPhase: AssetsPhase = "loading";
+let uiAssetsSettled = false;
+let entityAssetsSettled = false;
 let streamError = "";
 let assetError = "";
 let lastActorRef: Actor | null = null;
 let lastMotionRevision = -1;
 
 function assetsSettled(): boolean {
-  return assetsPhase !== "loading" && scene.environmentReady;
+  return (
+    assetsPhase !== "loading" &&
+    entityAssetsSettled &&
+    uiAssetsSettled &&
+    scene.environmentReady
+  );
 }
 
 function setLoadingVisible(visible: boolean, detail?: string): void {
@@ -82,12 +95,6 @@ function setLoadingVisible(visible: boolean, detail?: string): void {
 function showWorld(): void {
   setLoadingVisible(false);
   const radiusChunks = store.getState().hello?.radius ?? 8;
-  let assetBaseUrl = location.origin;
-  try {
-    assetBaseUrl = new URL(streamUrlFromSearch(location.search)).origin;
-  } catch {
-    /* keep location.origin */
-  }
   scene.setEnvironment({ enabled: true, radiusChunks, assetBaseUrl });
   scene.setWorldTime(store.getState().time);
   scene.setWorldVisible(true);
@@ -100,37 +107,36 @@ scene.setWorldVisible(false);
 setLoadingVisible(true, "loading textures…");
 
 /**
- * Custom-block definitions (network palette) ride the first keyframe's
- * registries. Wait briefly for it so the atlas builds ONCE with custom tiles,
- * instead of building vanilla-only and rebuilding on arrival. `world` is set
- * only by a keyframe, so it doubles as the "keyframe applied" signal.
- * If the timeout fires first (vanilla-only atlas), the late-registries watcher
- * below rebuilds the atlas once when they finally land — a rebuilt atlas has a
- * different tile layout, so every already-meshed section must be remeshed or
- * its baked UV rects point at the wrong tiles (flat wrong-colour sections).
+ * The hub registers a stream before dial/spawn and publishes a vanilla-only
+ * asset stack until server-pack ingestion finishes. Its first world keyframe
+ * is encoded only after ingestion; starting assets on an elapsed timer can
+ * otherwise freeze a stale pack index for an entire capture.
  */
-const REGISTRIES_WAIT_MS = 5000;
 const firstKeyframe = new Promise<void>((resolve) => {
-  const done = (): void => {
-    unsubscribe();
-    clearTimeout(timer);
-    resolve();
-  };
   const unsubscribe = store.subscribe((state) => {
-    if (state.world !== null) done();
+    if (state.world !== null) {
+      unsubscribe();
+      resolve();
+    }
   });
-  const timer = setTimeout(done, REGISTRIES_WAIT_MS);
 });
 
 void firstKeyframe
-  .then(() => createTexturedMesher({ registries: store.getState().registries }))
-  .then(async (bundle) => {
+  .then(async () => {
+    const initialRegistries = store.getState().registries;
+    const bundle = await createTexturedMesher({
+      baseUrl: assetBaseUrl,
+      registries: initialRegistries,
+    });
+    return { bundle, alreadyApplied: initialRegistries !== null };
+  })
+  .then(async ({ bundle, alreadyApplied }) => {
     scene.setMesher(bundle.asMesher);
     assetsPhase = "ready";
     showWorld();
     // Remesh may be pending after setMesher — store subscribe / frame loop drain it.
     paintOverlay();
-    watchLateRegistries(bundle, store.getState().registries !== null);
+    watchLateRegistries(bundle, alreadyApplied);
 
     // Entity defs share the terrain AssetClient / pack stack. Failure keeps
     // wireframes — do not fail the whole asset phase.
@@ -146,10 +152,12 @@ void firstKeyframe
       paintOverlay();
     }
     particleRegistry = new ParticleRegistry(bundle.client);
+    entityAssetsSettled = true;
   })
   .catch((err: unknown) => {
     assetError = err instanceof Error ? err.message : String(err);
     assetsPhase = "failed";
+    entityAssetsSettled = true;
     showWorld();
     paintOverlay();
   })
@@ -160,9 +168,9 @@ void firstKeyframe
   });
 
 /**
- * Rebuild the atlas once if registries arrive only after the mesher was built
- * (keyframe slower than {@link REGISTRIES_WAIT_MS}). Registries are
- * join-static, so one application is enough for the life of the page.
+ * Rebuild the atlas once if the first keyframe did not include registries
+ * and they arrive later or during the atlas build. Registries are join-static,
+ * so one application is enough for the life of the page.
  *
  * @param bundle - Installed textured-mesher bundle.
  * @param alreadyApplied - True when the mesher was built with registries.
@@ -173,7 +181,7 @@ function watchLateRegistries(
 ): void {
   if (alreadyApplied) return;
   let applying = false;
-  const unsubscribe = store.subscribe((state) => {
+  const applyWhenReady = (state: WorldState): void => {
     if (applying || state.registries === null) return;
     applying = true;
     unsubscribe();
@@ -184,9 +192,11 @@ function watchLateRegistries(
         scene.remeshAll();
       })
       .catch(() => {
-        /* atlas rebuild failed — keep the vanilla-only atlas */
+        /* atlas rebuild failed — keep the original atlas */
       });
-  });
+  };
+  const unsubscribe = store.subscribe(applyWhenReady);
+  applyWhenReady(store.getState());
 }
 
 const camera = new CameraController(
@@ -210,15 +220,9 @@ const hud = initHud({
 });
 // Pack-driven JSON UI HUD (vanilla vitals + extension screens). Textures /
 // ui/*.json come from the hub's /packs + /pack/{id}/{path} + /asset routes.
-let jsonUiAssetBase = "";
-try {
-  jsonUiAssetBase = new URL(streamUrlFromSearch(location.search)).origin;
-} catch {
-  /* fixture streams may be relative */
-}
-void ensureMojangles(jsonUiAssetBase);
 const jsonUi = createJsonUiRuntime({
-  assetBaseUrl: jsonUiAssetBase,
+  assetBaseUrl,
+  waitForPacks: firstKeyframe,
   onLanguage(lang) {
     chatLang = lang;
   },
@@ -227,6 +231,9 @@ const jsonUi = createJsonUiRuntime({
     const handle = window.__viewer;
     if (handle) handle.captureGates = [...(loaded?.captureGates ?? [])];
   },
+});
+void jsonUi.ready.then(() => {
+  uiAssetsSettled = true;
 });
 const waypointStrip = initWaypointStrip();
 document.body.classList.add("jsonui-hud-active");
@@ -377,7 +384,6 @@ async function spawnStreamParticle(
   particles.spawn(effect, pos);
 }
 
-const streamUrl = streamUrlFromSearch(location.search);
 const stream = new SnapshotStream(streamUrl, {
   onFrame: (frame) => store.apply(frame),
   onError: (err) => {

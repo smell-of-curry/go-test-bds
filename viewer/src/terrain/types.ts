@@ -13,6 +13,8 @@ export interface PackInfo {
   name: string;
   priority: number;
   fileCount: number;
+  /** Complete UI JSON inventory for this layer, if supplied by the hub. */
+  uiFiles?: string[];
 }
 
 /** Winning-pack index from GET /packs/index. */

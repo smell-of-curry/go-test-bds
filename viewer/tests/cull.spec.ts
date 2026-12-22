@@ -2,7 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
-import { createPushableStream, type JsonlFrame } from "./fixtureServer";
+import {
+  closeFixtureHttpServer,
+  createPushableStream,
+  type JsonlFrame,
+} from "./fixtureServer";
 import { createServer as createHttpServer, type Server } from "node:http";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -132,11 +136,10 @@ async function startHeavyFixture(): Promise<{
   if (!addr || typeof addr === "string") throw new Error("no bind address");
   return {
     streamUrl: `http://127.0.0.1:${addr.port}/stream?bot=TestBot`,
-    close: () =>
-      new Promise((resolve, reject) => {
-        stream.closeAll();
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
+    close: () => {
+      stream.closeAll();
+      return closeFixtureHttpServer(server);
+    },
   };
 }
 

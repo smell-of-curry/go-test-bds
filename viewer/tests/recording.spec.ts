@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   type JsonlFrame,
@@ -39,7 +40,7 @@ async function startHarness(bootstrap?: JsonlFrame[]): Promise<Harness> {
   const vite: ViteDevServer = await createServer({
     root: viewerRoot,
     configFile: join(viewerRoot, "vite.config.ts"),
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
   });
   await vite.listen();
   const base = vite.resolvedUrls?.local[0];
@@ -73,10 +74,9 @@ async function startHarness(bootstrap?: JsonlFrame[]): Promise<Harness> {
     broadcast: (frame) => stream.broadcast(frame),
     close: async () => {
       stream.closeAll();
-      await new Promise<void>((resolve, reject) =>
-        http.close((err) => (err ? reject(err) : resolve())),
-      );
-      await vite.close();
+      const closingVite = vite.close();
+      vite.httpServer?.closeAllConnections();
+      await Promise.all([closeFixtureHttpServer(http), closingVite]);
     },
   };
 }
@@ -136,8 +136,7 @@ test("follow camera frames the actor from behind and above", async ({
     const dist = Math.hypot(camX - eyeX, camY - eyeY, camZ - eyeZ);
     expect(dist).toBeGreaterThan(2);
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -188,8 +187,7 @@ test("failing test mark is exposed on captionText and the debug pane", async ({
     expect(ui.overlay).toContain("places a crate");
     expect(ui.overlay).toContain("failed");
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -232,8 +230,7 @@ test("block highlights appear on delta and expire after fade", async ({
     const after = await page.evaluate(() => window.__viewer!.highlightCount);
     expect(after).toBe(0);
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -271,7 +268,6 @@ test("open UI panel renders form title and buttons from snapshot", async ({
     expect(panel.text).toContain("Slot 1");
     expect(panel.text).toContain("Select a box");
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });

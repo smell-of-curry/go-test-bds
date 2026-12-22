@@ -50,6 +50,8 @@ const PRELOAD_TEXTURES = [
 export interface JsonUiRuntimeOptions {
   /** Origin serving `/packs`, `/pack/{id}/{path}`, `/asset/{path}`. */
   assetBaseUrl: string;
+  /** Wait for the live stream's first world keyframe before reading pack assets. */
+  waitForPacks?: Promise<void>;
   /** Gui scale (default 2 → half the host CSS size in gui px). */
   guiScale?: number;
   /** Native client preferences absent from server packets. */
@@ -341,6 +343,7 @@ export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
   }
 
   const ready = (async () => {
+    if (opts.waitForPacks) await opts.waitForPacks;
     // Outlines must exist before the first layout so wrapping matches paint.
     await ensureMojangles(assetBase);
     if (opts.extension === undefined && !opts.skipExtensionFetch && assetBase) {
