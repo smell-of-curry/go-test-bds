@@ -66,6 +66,42 @@ export interface BotInventory {
   };
 }
 
+/** Wire stack receipt for the single namespaced item requested by a trace. */
+export interface InventoryReceiptStack {
+  slot: number;
+  hotbarSlot?: number;
+  itemType: number;
+  count: number;
+}
+
+/** One inbound inventory-related packet observed by the bot. */
+export interface InventoryReceipt {
+  sequence: number;
+  kind:
+    | "inventory_slot"
+    | "inventory_content"
+    | "mob_equipment"
+    | "take_item_actor"
+    | "item_stack_response";
+  window?: "inventory" | "offhand" | "armour" | "ui" | "other";
+  container?: "hotbar" | "inventory" | "combined" | "offhand" | "other";
+  subject?: "self" | "other";
+  handler: "completed" | "error" | "unhandled";
+  matchingSlots?: number;
+  stacks?: InventoryReceiptStack[];
+  responses?: number;
+  failures?: number;
+  changedSlots?: number;
+}
+
+/** Result of the bounded, opt-in `getInventoryReceipts` instruction. */
+export interface InventoryReceiptReport {
+  item: string;
+  totals: Record<string, number>;
+  dropped: number;
+  receipts: InventoryReceipt[];
+}
+
 /** A button on a menu or modal form. */
 export interface FormButtonContent {
   text: string;

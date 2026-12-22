@@ -139,6 +139,7 @@ func DefaultPull(callbacker Callbacker) *Pull {
 	pull.Register(create[DialogueResponse]())
 	pull.Register(create[GetState]())
 	pull.Register(create[GetInventory]())
+	pull.Register(create[GetInventoryReceipts]())
 	pull.Register(create[GetForm]())
 	pull.Register(create[GetBlock]())
 	pull.Register(create[GetNearbyEntities]())

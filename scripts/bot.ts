@@ -18,6 +18,7 @@ import type {
   ClickedFormButton,
   Face,
   FormReceipt,
+  InventoryReceiptReport,
   NearbyEntities,
   NearbyEntity,
   OpenForm,
@@ -455,6 +456,27 @@ export class Bot {
         return holdsMarker(inventory) ? undefined : inventory;
       },
       { description: `${this.name}'s client to drop the sync marker` },
+    );
+  }
+
+  /**
+   * Observes a bounded trace of actual inbound inventory-related packets for
+   * one namespaced item. This never requests a server inventory resync.
+   * Start with `reset: true`, then read with the same item, optionally ending
+   * the trace with `stop: true`.
+   * @param item Exact namespaced item type to include in stack receipts.
+   * @param options Timeout overrides and trace start/stop controls.
+   * @returns Packet counts and recent scoped receipts.
+   */
+  async getInventoryReceipts(
+    item: string,
+    options?: RunActionOptions & { reset?: boolean; stop?: boolean },
+  ): Promise<InventoryReceiptReport> {
+    return runActionForData<"getInventoryReceipts", InventoryReceiptReport>(
+      this.player,
+      "getInventoryReceipts",
+      { item, reset: options?.reset ?? false, stop: options?.stop ?? false },
+      this.opts(options),
     );
   }
 

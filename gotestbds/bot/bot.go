@@ -35,6 +35,8 @@ type Bot struct {
 	chatOut chan string
 
 	chunks chunkHealth
+	// Optional, bounded receipt trace owned by the bot goroutine.
+	inventoryReceipts *inventoryReceiptTrace
 }
 
 // NewBot ...
@@ -293,12 +295,14 @@ func (b *Bot) enqueuePacket(pk packet.Packet) bool {
 func (b *Bot) HandlePacket(pk packet.Packet) {
 	handler, ok := b.handlers[pk.ID()]
 	if !ok {
+		b.observeInventoryReceipt(pk, false, false)
 		b.logger.Debug("unhandled packet", "packet", fmt.Sprintf("%T", pk))
 		return
 	}
 
 	// there is no need to call Bot.Execute() as it is running in the same goroutine anyway.
 	err := handler.Handle(pk, b, b.a)
+	b.observeInventoryReceipt(pk, true, err == nil)
 	if err != nil {
 		b.logger.Error("error handling packet",
 			"packet", fmt.Sprintf("%T", pk),
