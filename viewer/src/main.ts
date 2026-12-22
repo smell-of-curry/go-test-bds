@@ -72,19 +72,13 @@ if (filmMode) scene.renderer.setPixelRatio(1);
 type AssetsPhase = "loading" | "ready" | "failed";
 let assetsPhase: AssetsPhase = "loading";
 let uiAssetsSettled = false;
-let entityAssetsSettled = false;
 let streamError = "";
 let assetError = "";
 let lastActorRef: Actor | null = null;
 let lastMotionRevision = -1;
 
 function assetsSettled(): boolean {
-  return (
-    assetsPhase !== "loading" &&
-    entityAssetsSettled &&
-    uiAssetsSettled &&
-    scene.environmentReady
-  );
+  return assetsPhase !== "loading" && uiAssetsSettled && scene.environmentReady;
 }
 
 function setLoadingVisible(visible: boolean, detail?: string): void {
@@ -138,6 +132,10 @@ void firstKeyframe
     paintOverlay();
     watchLateRegistries(bundle, alreadyApplied);
 
+    // Load HUD/form metadata first. Combined entity animations can contain
+    // thousands of clips; a GUI capture should not wait for that registry.
+    // Film still waits for the complete bootstrapped state below.
+    await jsonUi.ready;
     // Entity defs share the terrain AssetClient / pack stack. Failure keeps
     // wireframes — do not fail the whole asset phase.
     try {
@@ -152,12 +150,10 @@ void firstKeyframe
       paintOverlay();
     }
     particleRegistry = new ParticleRegistry(bundle.client);
-    entityAssetsSettled = true;
   })
   .catch((err: unknown) => {
     assetError = err instanceof Error ? err.message : String(err);
     assetsPhase = "failed";
-    entityAssetsSettled = true;
     showWorld();
     paintOverlay();
   })

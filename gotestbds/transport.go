@@ -15,6 +15,7 @@ import (
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 	"github.com/sandertv/gophertunnel/minecraft"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // testNetherNet limits transport setup before the larger Bedrock login and pack download.
@@ -22,11 +23,33 @@ type testNetherNet struct{ minecraft.NetherNet }
 
 func (n testNetherNet) DialContextIdentity(ctx context.Context, address, token string, key *ecdsa.PrivateKey) (net.Conn, error) {
 	local := loopbackNetherNetKey(address)
-	if local != "" && n.Dialer.API == nil {
+	host, _, _ := net.SplitHostPort(local)
+	ip := net.ParseIP(host)
+	if local != "" && ip == nil && n.Dialer.API == nil {
+		// A named local target may resolve to either address family. Retain
+		// the existing general local configuration for that case.
 		n.Dialer.API = loopbackNetherNetAPI()
 	}
 	return dialTransport(ctx, local, func(attempt context.Context) (net.Conn, error) {
-		return n.NetherNet.DialContextIdentity(attempt, address, token, key)
+		if ip == nil || n.Dialer.API != nil {
+			return n.NetherNet.DialContextIdentity(attempt, address, token, key)
+		}
+		// Native BDS can bind its listener to one literal loopback address.
+		// A fresh, loopback-only UDP mux per attempt keeps ICE off unrelated
+		// interfaces and gives simultaneous local clients separate sockets.
+		api, mux, err := literalLoopbackNetherNetAPI(ip)
+		if err != nil {
+			return nil, err
+		}
+		network := n.NetherNet
+		network.Dialer.API = api
+		conn, err := network.DialContextIdentity(attempt, address, token, key)
+		owned, err := ownLoopbackMux(conn, mux, err)
+		if err != nil {
+			return nil, err
+		}
+		logLocalNetherNetRoute(n.Log, owned)
+		return owned, nil
 	})
 }
 
@@ -71,6 +94,103 @@ func loopbackNetherNetAPI() *webrtc.API {
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
 	return webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+}
+
+// literalLoopbackNetherNetAPI binds a single fresh UDP socket on the literal
+// signaling address. Neither external interface addresses nor alternate address
+// families are offered to a BDS listener bound to this local address.
+func literalLoopbackNetherNetAPI(ip net.IP) (*webrtc.API, ice.UDPMux, error) {
+	if !ip.IsLoopback() {
+		return nil, nil, errors.New("literal local NetherNet mux needs a loopback address")
+	}
+	network, family := "udp6", webrtc.NetworkTypeUDP6
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+		network, family = "udp4", webrtc.NetworkTypeUDP4
+	}
+	udp, err := net.ListenUDP(network, &net.UDPAddr{IP: ip})
+	if err != nil {
+		return nil, nil, err
+	}
+	mux := webrtc.NewICEUDPMux(nil, udp)
+	var settings webrtc.SettingEngine
+	settings.SetICEUDPMux(mux)
+	settings.SetIPFilter(func(candidate net.IP) bool { return candidate.Equal(ip) })
+	settings.SetIncludeLoopbackCandidate(true)
+	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	settings.SetNetworkTypes([]webrtc.NetworkType{family})
+	return webrtc.NewAPI(webrtc.WithSettingEngine(settings)), mux, nil
+}
+
+// loopbackPeer retains the concrete peer methods that gophertunnel's packet
+// reader, framing, encryption and context handling depend upon.
+// A separate mux is owned by each successful connection, never by all bots.
+type loopbackPeer struct {
+	*nethernet.Conn
+	mux        ice.UDPMux
+	releaseMux func() error
+}
+
+var _ packet.TransportCapabilities = (*loopbackPeer)(nil)
+
+func (p *loopbackPeer) Close() error {
+	return errors.Join(p.Conn.Close(), p.releaseMux())
+}
+
+func (p *loopbackPeer) Abort() error {
+	return errors.Join(p.Conn.Abort(), p.releaseMux())
+}
+
+// ownLoopbackMux closes a failed attempt immediately. A successful peer keeps
+// its mux until the session ends (whether the caller or remote closes it).
+func ownLoopbackMux(conn net.Conn, mux ice.UDPMux, err error) (*loopbackPeer, error) {
+	peer, ok := conn.(*nethernet.Conn)
+	if err != nil || !ok || peer == nil {
+		_ = mux.Close()
+		if peer != nil {
+			_ = peer.Abort()
+		} else if !ok && conn != nil {
+			_ = conn.Close()
+		}
+		if err == nil {
+			err = errors.New("local NetherNet dial returned no peer")
+		}
+		return nil, err
+	}
+	release := sync.OnceValue(mux.Close)
+	go func() {
+		<-peer.Context().Done()
+		_ = release()
+	}()
+	return &loopbackPeer{Conn: peer, mux: mux, releaseMux: release}, nil
+}
+
+// logLocalNetherNetRoute reports only candidate classes and counts, without
+// endpoint addresses, keys, or identities. The test runner can distinguish a
+// proven loopback ICE route from a successful connection by another route.
+func logLocalNetherNetRoute(log *slog.Logger, peer *loopbackPeer) {
+	if log == nil {
+		log = slog.Default()
+	}
+	local, _ := peer.LocalAddr().(*nethernet.Addr)
+	remote, _ := peer.RemoteAddr().(*nethernet.Addr)
+	if local == nil || remote == nil {
+		return
+	}
+	classify := func(candidate *webrtc.ICECandidate) string {
+		if candidate == nil {
+			return "unknown"
+		}
+		if net.ParseIP(candidate.Address).IsLoopback() {
+			return "loopback"
+		}
+		return "other"
+	}
+	log.Info("local NetherNet ICE established",
+		"local_candidates", len(local.Candidates),
+		"remote_candidates", len(remote.Candidates),
+		"local_route", classify(local.SelectedCandidate),
+		"remote_route", classify(remote.SelectedCandidate))
 }
 
 // One local BDS endpoint may receive several bots launched by the same CLI.

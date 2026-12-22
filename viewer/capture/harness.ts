@@ -15,6 +15,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "playwright";
+import { MissingAssetResponses } from "./assetMisses";
 
 import {
   applyTimelapse,
@@ -261,6 +262,7 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
   // Follow camera is the capture default so the bot body and its surroundings
   // are in frame; override with ?camera=first|orbit on a human URL.
   const appUrl = `${opts.stream}/?bot=${encodeURIComponent(opts.bot)}&camera=follow`;
+  const missingAssets = new MissingAssetResponses(appUrl);
   const mark: MarkState = {};
   const videoDir = mkdtempSync(join(tmpdir(), "gotestbds-capture-"));
   const videoStartedAt = Date.now();
@@ -304,6 +306,9 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
   });
 
   const wirePageListeners = (page: Page): void => {
+    page.on("response", (response) => {
+      missingAssets.record(response.url(), response.status());
+    });
     page.on("crash", () => {
       browserDown = "page crashed";
       log.error(
@@ -675,6 +680,10 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
       await uploadRunVideo("run");
     });
     await browser.close().catch(() => undefined);
+    const misses = missingAssets.summary();
+    const report = `capture: viewer HTTP 404 summary ${JSON.stringify(misses)}`;
+    if (misses.asset404s || misses.otherOwn404s) log.warn(report);
+    else log.info(report);
   }
 }
 

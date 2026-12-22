@@ -169,13 +169,14 @@ func (p *Pack) Files() map[string]string {
 
 // Info is the JSON shape of GET /packs entries.
 type Info struct {
-	ID        string   `json:"id"`
-	UUID      string   `json:"uuid"`
-	Version   string   `json:"version"`
-	Name      string   `json:"name"`
-	Priority  int      `json:"priority"`
-	FileCount int      `json:"fileCount"`
-	UIFiles   []string `json:"uiFiles"` // complete UI JSON inventory for this active pack layer
+	ID         string          `json:"id"`
+	UUID       string          `json:"uuid"`
+	Version    string          `json:"version"`
+	Name       string          `json:"name"`
+	Priority   int             `json:"priority"`
+	FileCount  int             `json:"fileCount"`
+	UIFiles    []string        `json:"uiFiles"`    // complete UI JSON inventory for this active pack layer
+	LayerFiles map[string]bool `json:"layerFiles"` // known layered paths, including explicit absence
 }
 
 // Info returns the public pack descriptor.
@@ -187,13 +188,23 @@ func (p *Pack) Info() Info {
 		}
 	}
 	sort.Strings(uiFiles)
+	layerFiles := make(map[string]bool, 4)
+	for _, file := range []string{
+		"blocks.json",
+		"textures/terrain_texture.json",
+		"textures/flipbook_textures.json",
+		"texts/en_us.lang",
+	} {
+		layerFiles[file] = p.Has(file)
+	}
 	return Info{
-		ID:        p.ID,
-		UUID:      p.UUID,
-		Version:   p.Version,
-		Name:      p.Name,
-		Priority:  p.Priority,
-		FileCount: p.FileCount(),
-		UIFiles:   uiFiles,
+		ID:         p.ID,
+		UUID:       p.UUID,
+		Version:    p.Version,
+		Name:       p.Name,
+		Priority:   p.Priority,
+		FileCount:  p.FileCount(),
+		UIFiles:    uiFiles,
+		LayerFiles: layerFiles,
 	}
 }

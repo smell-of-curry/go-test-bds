@@ -153,11 +153,19 @@ test("offline pack descriptors inventory UI files for cold form loading", async 
   writeFileSync(join(pack, "manifest.json"), "{}");
   writeFileSync(join(pack, "ui", "menu.json"), '{"namespace":"menu"}');
   writeFileSync(join(pack, "not-ui.json"), "{}");
+  mkdirSync(join(pack, "texts"), { recursive: true });
+  writeFileSync(join(pack, "texts", "en_US.lang"), "title=English");
   writeFileSync(join(f.takeDir, "take.json"), JSON.stringify({ cacheDir }));
   const server = await startFilmServer(f);
   try {
     const packs = await (await fetch(`${server.url}/packs`)).json();
     assert.deepEqual(packs[0].uiFiles, ["ui/menu.json"]);
+    assert.deepEqual(packs[0].layerFiles, {
+      "blocks.json": false,
+      "textures/terrain_texture.json": false,
+      "textures/flipbook_textures.json": false,
+      "texts/en_us.lang": true,
+    });
   } finally {
     await server.close();
     rmSync(f.root, { recursive: true, force: true });

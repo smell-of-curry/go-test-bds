@@ -15,6 +15,8 @@ export interface PackInfo {
   fileCount: number;
   /** Complete UI JSON inventory for this layer, if supplied by the hub. */
   uiFiles?: string[];
+  /** Presence of known layered metadata paths. An omitted key is unknown. */
+  layerFiles?: Record<string, boolean>;
 }
 
 /** Winning-pack index from GET /packs/index. */
