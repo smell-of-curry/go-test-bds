@@ -66,6 +66,42 @@ export interface BotInventory {
   };
 }
 
+/** Wire stack receipt for the single namespaced item requested by a trace. */
+export interface InventoryReceiptStack {
+  slot: number;
+  hotbarSlot?: number;
+  itemType: number;
+  count: number;
+}
+
+/** One inbound inventory-related packet observed by the bot. */
+export interface InventoryReceipt {
+  sequence: number;
+  kind:
+    | "inventory_slot"
+    | "inventory_content"
+    | "mob_equipment"
+    | "take_item_actor"
+    | "item_stack_response";
+  window?: "inventory" | "offhand" | "armour" | "ui" | "other";
+  container?: "hotbar" | "inventory" | "combined" | "offhand" | "other";
+  subject?: "self" | "other";
+  handler: "completed" | "error" | "unhandled";
+  matchingSlots?: number;
+  stacks?: InventoryReceiptStack[];
+  responses?: number;
+  failures?: number;
+  changedSlots?: number;
+}
+
+/** Result of the bounded, opt-in `getInventoryReceipts` instruction. */
+export interface InventoryReceiptReport {
+  item: string;
+  totals: Record<string, number>;
+  dropped: number;
+  receipts: InventoryReceipt[];
+}
+
 /** A button on a menu or modal form. */
 export interface FormButtonContent {
   text: string;
@@ -80,6 +116,18 @@ export interface FormElementContent {
   [key: string]: unknown;
 }
 
+/** Compact metadata for an open form, without its text or images. */
+export interface FormReceipt {
+  /** Monotonically increasing per bot session, independent of form IDs. */
+  sequence: number;
+  /** Byte length of the server's uncompressed form JSON. */
+  bytes: number;
+  /** Menu button count, two for modal forms, zero for custom forms. */
+  buttonCount: number;
+  /** Bot response write to next form packet read. Only present for timed transitions. */
+  elapsedMs?: number;
+}
+
 /**
  * Result of the `getForm` and `waitForForm` instructions: the form the bot
  * currently has open, or `null` when it has none.
@@ -87,6 +135,8 @@ export interface FormElementContent {
 export interface OpenForm {
   type: "menu" | "modal" | "custom";
   title: string;
+  /** Menu/modal body as received by the bot, preserving translated rawtext JSON. */
+  body?: string;
   /** Present for menu forms. */
   buttons?: FormButtonContent[];
   /** Present for modal forms. */
@@ -101,6 +151,12 @@ export interface OpenForm {
 export interface BlockAtPosition {
   name: string;
   properties: { [key: string]: unknown };
+  /** Raw palette ID returned only for an unresolved client block. */
+  networkRuntimeId?: number;
+  /** Server's StartGame block-ID hash mode, for unresolved client blocks. */
+  hashedRuntimeIds?: boolean;
+  /** Count of unique hashed permutations derived from received custom definitions. */
+  customStateCount?: number;
 }
 
 /** One entity the bot can see. */

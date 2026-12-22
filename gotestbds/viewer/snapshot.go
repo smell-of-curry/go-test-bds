@@ -170,6 +170,8 @@ type RegistryBlock struct {
 	Name          string             `json:"name"`
 	MolangVersion int32              `json:"molangVersion,omitempty"`
 	Properties    []RegistryProp     `json:"properties,omitempty"`
+	StateFields   []string           `json:"stateFields,omitempty"`
+	StateTraits   []string           `json:"stateTraits,omitempty"`
 	Components    RegistryComponents `json:"components"`
 	Permutations  []RegistryPerm     `json:"permutations,omitempty"`
 }

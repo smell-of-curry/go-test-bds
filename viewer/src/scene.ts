@@ -52,6 +52,7 @@ import {
   ticksOfDay,
 } from "./sky";
 import { lightBrightness } from "./terrain/light";
+import { RemeshQueue } from "./terrain/remeshQueue";
 
 /** Soft budget for remeshing work per animation frame (ms). */
 export const REMESH_BUDGET_MS = 4;
@@ -462,8 +463,9 @@ export class ViewerScene {
   private readonly actorLoco = createLocomotion();
   private lastActorTickMs = 0;
   private entityRegistry: EntityModelRegistry | null = null;
-  private readonly pendingSections: string[] = [];
-  private pendingSet = new Set<string>();
+  private readonly pendingSections = new RemeshQueue();
+  /** Last painted camera origin, reset on a new world keyframe. */
+  private remeshCameraFocus: [number, number, number] | undefined;
   /** In-flight entity/actor model and texture fetches. Film waits on this. */
   private modelLoadsInFlight = 0;
   /** True while a keyframe/dimension wipe still has old meshes to dispose. */
@@ -618,10 +620,14 @@ export class ViewerScene {
       this.earlyAnims.clear();
       // Budget disposal across frames — see CLEAR_MAX_PER_SYNC.
       this.worldClearPending = true;
-      this.pendingSections.length = 0;
-      this.pendingSet.clear();
+      this.pendingSections.clear();
+      this.remeshCameraFocus = undefined;
     }
     if (this.worldClearPending) this.drainWorldClear();
+    this.pendingSections.setFocus(
+      state.actor?.pos,
+      state.camera?.pos ?? this.remeshCameraFocus,
+    );
 
     for (const key of state.dirtyColumns) {
       const [xs, zs] = key.split(",");
@@ -639,21 +645,20 @@ export class ViewerScene {
       this.updateColumnBounds(col);
     }
 
+    // Store marks old sections dirty when a column is removed or replaced.
+    // Cancel those entries directly rather than scanning the whole backlog on
+    // every state frame. A requested column with a real section still meshes.
     for (const key of state.dirtySections) {
-      this.enqueueSection(key);
-    }
-
-    // Removed columns leave dirty section keys pointing at nothing — drop them.
-    for (const key of [...this.pendingSet]) {
       const [xs, zs, ys] = key.split(",");
       const col = state.columns.get(`${xs},${zs}`);
-      // Requested columns with a section already hold blocks — mesh them.
-      // An empty requested column has no section key and drops out here.
       if (!col || !col.sections.has(Number(ys))) {
         this.removeSection(key);
-        this.dequeueSection(key);
+        this.pendingSections.delete(key);
+      } else {
+        this.pendingSections.enqueue(key);
       }
     }
+    if (state.fullReset) this.pendingSections.prioritize();
 
     this.drainRemeshBudget(state);
 
@@ -673,7 +678,7 @@ export class ViewerScene {
     this.actorGroup.visible = this.worldVisible && this.actorWantedVisible;
 
     this.recomputeCounts();
-    return this.pendingSections.length === 0 && !this.worldClearPending;
+    return this.pendingSections.size === 0 && !this.worldClearPending;
   }
 
   /**
@@ -707,12 +712,18 @@ export class ViewerScene {
     } else if (this.worldClearPending) {
       this.drainWorldClear();
     }
+    this.pendingSections.setFocus(
+      state.actor?.pos,
+      state.camera?.pos ?? this.remeshCameraFocus,
+    );
     const start = performance.now();
-    while (this.pendingSections.length > 0) {
+    while (this.pendingSections.size > 0) {
       if (Number.isFinite(budgetMs) && performance.now() - start >= budgetMs) {
         break;
       }
-      this.remeshOne(state, this.pendingSections[0]!);
+      const key = this.pendingSections.take();
+      if (key === undefined) break;
+      this.remeshOne(state, key);
     }
     this.recomputeCounts();
   }
@@ -978,7 +989,7 @@ export class ViewerScene {
     this.storeRef = state;
     this.drainRemeshBudget(state);
     this.recomputeCounts();
-    return this.pendingSections.length === 0;
+    return this.pendingSections.size === 0;
   }
 
   /**
@@ -1002,6 +1013,13 @@ export class ViewerScene {
 
   render(camera: CameraController): void {
     const camPos = camera.perspective.position;
+    if (this.storeRef?.actor) {
+      this.remeshCameraFocus = [camPos.x, camPos.y, camPos.z];
+      this.pendingSections.setFocus(
+        this.storeRef.actor.pos,
+        this.storeRef.camera?.pos ?? this.remeshCameraFocus,
+      );
+    }
     if (this.filmFog) this.applyFilmFog(camPos);
     if (this.skyMesh) this.skyMesh.position.copy(camPos);
     if (this.celestialRoot) this.celestialRoot.position.copy(camPos);
@@ -1046,32 +1064,24 @@ export class ViewerScene {
     this.highlights.push({ lines, bornMs: performance.now() });
   }
 
-  private enqueueSection(key: string): void {
-    if (this.pendingSet.has(key)) return;
-    this.pendingSet.add(key);
-    this.pendingSections.push(key);
-  }
-
-  private dequeueSection(key: string): void {
-    if (!this.pendingSet.delete(key)) return;
-    const i = this.pendingSections.indexOf(key);
-    if (i >= 0) this.pendingSections.splice(i, 1);
-  }
-
   private drainRemeshBudget(state: WorldState): void {
+    this.pendingSections.setFocus(
+      state.actor?.pos,
+      state.camera?.pos ?? this.remeshCameraFocus,
+    );
     const start = performance.now();
     let n = 0;
-    while (this.pendingSections.length > 0) {
+    while (this.pendingSections.size > 0) {
       if (n >= REMESH_MAX_SECTIONS_PER_FRAME) break;
       if (n > 0 && performance.now() - start >= REMESH_BUDGET_MS) break;
-      const key = this.pendingSections[0]!;
+      const key = this.pendingSections.take();
+      if (key === undefined) break;
       this.remeshOne(state, key);
       n++;
     }
   }
 
   private remeshOne(state: WorldState, key: string): void {
-    this.dequeueSection(key);
     try {
       const [xs, zs, ys] = key.split(",");
       const cx = Number(xs);
@@ -1647,7 +1657,7 @@ export class ViewerScene {
 
   /** Exposed for tests that need to peek at pending remesh work. */
   get pendingRemeshCount(): number {
-    return this.pendingSections.length;
+    return this.pendingSections.size;
   }
 
   /**
@@ -1701,10 +1711,15 @@ export class ViewerScene {
     if (this.scene.fog instanceof THREE.Fog) {
       this.applyFogToMesher(this.scene.fog);
     }
+    this.pendingSections.setFocus(
+      this.storeRef?.actor?.pos,
+      this.storeRef?.camera?.pos ?? this.remeshCameraFocus,
+    );
     for (const key of [...this.sections.keys()]) {
       this.removeSection(key);
-      this.enqueueSection(key);
+      this.pendingSections.enqueue(key);
     }
+    this.pendingSections.prioritize();
   }
 
   /**
@@ -2072,12 +2087,17 @@ export class ViewerScene {
   /** Re-queue every live section (unused today; handy if mesher settings change). */
   remeshAll(): void {
     if (!this.storeRef) return;
+    this.pendingSections.setFocus(
+      this.storeRef.actor?.pos,
+      this.storeRef.camera?.pos ?? this.remeshCameraFocus,
+    );
     for (const [key, col] of this.storeRef.columns) {
       const [xs, zs] = key.split(",");
       for (const sy of col.sections.keys()) {
-        this.enqueueSection(`${xs},${zs},${sy}`);
+        this.pendingSections.enqueue(`${xs},${zs},${sy}`);
       }
     }
+    this.pendingSections.prioritize();
   }
 }
 

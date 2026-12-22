@@ -99,6 +99,13 @@ export interface GetForm {}
 /** GetInventory returns the bot's inventory contents. The answer is the client-side mirror: what the server has actually sent this bot. BDS does not push inventory writes a script makes through the Script API (Container.setItem/addItem/swapItems, EntityEquippable.setEquipment) to the client at all — only a real inventory transaction, such as the /give and /replaceitem commands or a player-driven move, resyncs the window. Tests that need the mirror to catch up should force that resync server-side; the TypeScript Bot wrapper does it for them in getInventory. */
 export interface GetInventory {}
 
+/** GetInventoryReceipts starts, reads or stops a bounded client packet receipt trace for one namespaced item. */
+export interface GetInventoryReceipts {
+  item: string;
+  reset: boolean;
+  stop: boolean;
+}
+
 /** GetMessages returns recent received chat/system messages. */
 export interface GetMessages {
   limit: number;
@@ -282,6 +289,12 @@ export interface WaitForForm {
   timeoutMs: number;
 }
 
+/** WaitForFormReceipt returns metadata without copying form contents. */
+export interface WaitForFormReceipt {
+  timeoutMs: number;
+  afterSequence: number;
+}
+
 /** WaitForMessage blocks until a received message matches contains and/or regex. */
 export interface WaitForMessage {
   contains: string;
@@ -306,6 +319,7 @@ export type InstructionAction =
   | "getBlock"
   | "getForm"
   | "getInventory"
+  | "getInventoryReceipts"
   | "getMessages"
   | "getNearbyEntities"
   | "getState"
@@ -339,6 +353,7 @@ export type InstructionAction =
   | "toggleCrafterSlot"
   | "viewerMark"
   | "waitForForm"
+  | "waitForFormReceipt"
   | "waitForMessage";
 
 export interface InstructionParametersByAction {
@@ -358,6 +373,7 @@ export interface InstructionParametersByAction {
   getBlock: GetBlock;
   getForm: GetForm;
   getInventory: GetInventory;
+  getInventoryReceipts: GetInventoryReceipts;
   getMessages: GetMessages;
   getNearbyEntities: GetNearbyEntities;
   getState: GetState;
@@ -391,6 +407,7 @@ export interface InstructionParametersByAction {
   toggleCrafterSlot: ToggleCrafterSlot;
   viewerMark: ViewerMark;
   waitForForm: WaitForForm;
+  waitForFormReceipt: WaitForFormReceipt;
   waitForMessage: WaitForMessage;
 }
 
@@ -411,6 +428,7 @@ export type InstructionPayload =
   | { action: "getBlock"; parameters: GetBlock }
   | { action: "getForm"; parameters: GetForm }
   | { action: "getInventory"; parameters: GetInventory }
+  | { action: "getInventoryReceipts"; parameters: GetInventoryReceipts }
   | { action: "getMessages"; parameters: GetMessages }
   | { action: "getNearbyEntities"; parameters: GetNearbyEntities }
   | { action: "getState"; parameters: GetState }
@@ -444,4 +462,5 @@ export type InstructionPayload =
   | { action: "toggleCrafterSlot"; parameters: ToggleCrafterSlot }
   | { action: "viewerMark"; parameters: ViewerMark }
   | { action: "waitForForm"; parameters: WaitForForm }
+  | { action: "waitForFormReceipt"; parameters: WaitForFormReceipt }
   | { action: "waitForMessage"; parameters: WaitForMessage };

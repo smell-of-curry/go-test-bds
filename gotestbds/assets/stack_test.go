@@ -122,3 +122,74 @@ func TestNormalizePathTraversal(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Per-layer UI inventory is not the winning-path index: a lower-priority
+// definition still contributes to the resolver and selected subpack paths
+// must be exposed relative to the active pack, not the physical directory.
+func TestPackInfoListsEveryActiveUILayer(t *testing.T) {
+	writePack := func(dir string, paths []string) {
+		t.Helper()
+		manifest := `{"format_version":2,"header":{"name":"t","uuid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","version":[1,0,0]},"modules":[{"type":"resources","uuid":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","version":[1,0,0]}],"subpacks":[{"folder_name":"full","name":"Full","memory_performance_tier":5},{"folder_name":"low","name":"Low","memory_performance_tier":1}]}`
+		write := func(rel, body string) {
+			target := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("manifest.json", manifest)
+		for _, path := range paths {
+			write(path, "{}")
+		}
+	}
+	base := t.TempDir()
+	top := t.TempDir()
+	empty := t.TempDir()
+	writePack(base, []string{"ui/_ui_defs.json", "ui/shared.json", "textures/ui/ignored.png", "blocks.json", "texts/en_US.lang"})
+	writePack(top, []string{"ui/shared.json", "subpacks/full/ui/extra.json", "subpacks/low/ui/excluded.json", "subpacks/full/blocks.json", "subpacks/full/textures/terrain_texture.json", "subpacks/low/texts/en_US.lang"})
+	writePack(empty, []string{"textures/ui/icon.png"})
+	stack, err := BuildStack([]StackEntry{
+		{ID: "base", Dir: base},
+		{ID: "top", Dir: top},
+		{ID: "empty", Dir: empty},
+	}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packs := stack.Packs()
+	if got := strings.Join(packs[0].UIFiles, ","); got != "ui/_ui_defs.json,ui/shared.json" {
+		t.Fatalf("base inventory = %q", got)
+	}
+	if got := strings.Join(packs[1].UIFiles, ","); got != "ui/extra.json,ui/shared.json" {
+		t.Fatalf("top inventory = %q", got)
+	}
+	if packs[2].UIFiles == nil || len(packs[2].UIFiles) != 0 {
+		t.Fatalf("texture-only inventory must be an explicit empty array, got %#v", packs[2].UIFiles)
+	}
+	// Both layers retain blocks.json even though only the top layer wins the
+	// merged index; the inactive language file is absent on the active layer.
+	for _, check := range []struct {
+		layer int
+		path  string
+		want  bool
+	}{
+		{0, "blocks.json", true},
+		{0, "texts/en_us.lang", true},
+		{0, "textures/terrain_texture.json", false},
+		{1, "blocks.json", true},
+		{1, "textures/terrain_texture.json", true},
+		{1, "texts/en_us.lang", false},
+		{2, "blocks.json", false},
+		{2, "textures/flipbook_textures.json", false},
+	} {
+		got, present := packs[check.layer].LayerFiles[check.path]
+		if !present || got != check.want {
+			t.Fatalf("layer %d path %q presence=%v value=%v, want explicit %v", check.layer, check.path, present, got, check.want)
+		}
+	}
+	if got := stack.Winner("ui/shared.json"); got != "top" {
+		t.Fatalf("winner = %q", got)
+	}
+}

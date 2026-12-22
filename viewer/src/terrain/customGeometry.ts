@@ -1,14 +1,17 @@
 import {
   buildGeometryMeshes,
   computeBoneWorldMatrices,
-  parseGeometryDocument,
+  parseGeometryById,
   transformPoint,
   type BoneMeshBuffers,
   type ParsedGeometry,
 } from "../geometry";
 import type { Registries, RegistryTransform } from "../protocol";
 import type { AssetClient } from "./assetClient";
-import { normalizePath } from "./assetClient";
+import {
+  geometryIdentifierAliases,
+  geometryLookupFor,
+} from "../geometry/lookup";
 import {
   effectiveComponents,
   evalPermutationCondition,
@@ -107,8 +110,6 @@ export function crossQuadsAt(x: number, y: number, z: number): CrossQuad[] {
  */
 export class BlockGeometryCache {
   private readonly byId = new Map<string, CachedBlockGeometry | null>();
-  private readonly geoPaths = new Map<string, string>();
-  private geoIndexBuilt = false;
   private readonly client: AssetClient;
 
   /**
@@ -188,10 +189,9 @@ export class BlockGeometryCache {
       return null;
     }
     try {
-      const doc = parseGeometryDocument(json);
-      const geo =
-        doc.geometries.find((g) => g.description.identifier === id) ??
-        doc.geometries[0];
+      const geo = geometryIdentifierAliases(id)
+        .map((alias) => parseGeometryById(json, alias))
+        .find((value) => value !== null);
       if (!geo) {
         this.byId.set(id, null);
         logMissOnce(id, "empty");
@@ -211,41 +211,11 @@ export class BlockGeometryCache {
     }
   }
 
-  private async loadGeometryJson(geometryId: string): Promise<unknown | null> {
-    const known = this.geoPaths.get(geometryId);
-    const candidates = known
-      ? [known]
-      : blockGeometryPathCandidates(geometryId);
-    for (const c of candidates) {
-      const json = await this.client.fetchJson(c);
-      if (!json) continue;
-      this.geoPaths.set(geometryId, normalizePath(c));
-      return json;
-    }
-    await this.ensureGeoIndex();
-    const fromIndex = this.geoPaths.get(geometryId);
-    if (!fromIndex) return null;
-    return this.client.fetchJson(fromIndex);
-  }
-
-  private async ensureGeoIndex(): Promise<void> {
-    if (this.geoIndexBuilt) return;
-    this.geoIndexBuilt = true;
-    const index = await this.client.getIndex();
-    const paths = Object.keys(index).filter((p) => p.endsWith(".geo.json"));
-    // Cap concurrency loosely.
-    const chunk = 16;
-    for (let i = 0; i < paths.length; i += chunk) {
-      await Promise.all(
-        paths.slice(i, i + chunk).map(async (path) => {
-          const json = await this.client.fetchJson(path);
-          if (!json || typeof json !== "object") return;
-          for (const id of extractGeometryIdentifiers(json)) {
-            if (!this.geoPaths.has(id)) this.geoPaths.set(id, path);
-          }
-        }),
-      );
-    }
+  private loadGeometryJson(geometryId: string): Promise<unknown | null> {
+    return geometryLookupFor(this.client).resolve(
+      geometryId,
+      blockGeometryPathCandidates(geometryId),
+    );
   }
 }
 
@@ -441,27 +411,6 @@ function normalToDir(
   if (ay >= ax && ay >= az) return ny >= 0 ? 2 : 3;
   if (ax >= az) return nx >= 0 ? 0 : 1;
   return nz >= 0 ? 4 : 5;
-}
-
-function extractGeometryIdentifiers(json: unknown): string[] {
-  if (!json || typeof json !== "object") return [];
-  const obj = json as Record<string, unknown>;
-  const out: string[] = [];
-  const modern = obj["minecraft:geometry"];
-  if (Array.isArray(modern)) {
-    for (const entry of modern) {
-      if (!entry || typeof entry !== "object") continue;
-      const desc = (entry as Record<string, unknown>).description;
-      if (desc && typeof desc === "object") {
-        const id = (desc as Record<string, unknown>).identifier;
-        if (typeof id === "string") out.push(id);
-      }
-    }
-  }
-  for (const key of Object.keys(obj)) {
-    if (key.startsWith("geometry.")) out.push(key);
-  }
-  return out;
 }
 
 function logMissOnce(id: string, reason: string): void {

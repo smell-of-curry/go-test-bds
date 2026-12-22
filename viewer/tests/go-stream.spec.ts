@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   type JsonlFrame,
@@ -80,11 +81,10 @@ async function startPushableFixture(): Promise<PushableFixture> {
     pushAll(next) {
       for (const frame of next) stream.broadcast(frame);
     },
-    close: () =>
-      new Promise((resolve, reject) => {
-        stream.closeAll();
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
+    close: () => {
+      stream.closeAll();
+      return closeFixtureHttpServer(server);
+    },
   };
 }
 

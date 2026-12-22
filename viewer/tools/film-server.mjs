@@ -466,6 +466,14 @@ function loadStack(takeDir, memoryTier) {
       uiFiles: [...map.keys()].filter(
         (path) => path.startsWith("ui/") && path.endsWith(".json"),
       ),
+      layerFiles: Object.fromEntries(
+        [
+          "blocks.json",
+          "textures/terrain_texture.json",
+          "textures/flipbook_textures.json",
+          "texts/en_us.lang",
+        ].map((path) => [path, map.has(path)]),
+      ),
     });
   }
   return { list, index, files, byPack };

@@ -5,7 +5,21 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 )
+
+func TestFormReceiptUsesOneStatusMessage(t *testing.T) {
+	elapsed := 123.456789
+	receipt := actor.FormReceipt{Sequence: 123456, Bytes: 1000000, ButtonCount: 10000, ElapsedMs: &elapsed}
+	payload, err := MarshalStatusEnvelope("42", StatusSuccess, "", receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msgs := EncodeStatusMessages("42", string(payload)); len(msgs) != 1 {
+		t.Fatalf("expected a single status message, got %d", len(msgs))
+	}
+}
 
 func TestEncodeStatusMessagesSmall(t *testing.T) {
 	payload := `{"id":"7","status":"success"}`

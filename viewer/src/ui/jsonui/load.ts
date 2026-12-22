@@ -74,20 +74,29 @@ export async function loadUiFileSet(client: UiLoadClient): Promise<UiFileSet> {
   const globals: PropertyBag = {};
   const lang: Record<string, string> = {};
 
+  const inventories = new Map<string, Set<string> | null>(
+    packs.map((pack) => [
+      pack.id,
+      Array.isArray(pack.uiFiles)
+        ? new Set(pack.uiFiles.map(normalizeUiPath))
+        : null,
+    ]),
+  );
   for (const pack of packs) {
-    const globalDoc = await client.fetchPackJson<unknown>(
-      pack.id,
-      "ui/_global_variables.json",
-    );
+    const inventory = inventories.get(pack.id);
+    const globalsPath = "ui/_global_variables.json";
+    const defsPath = "ui/_ui_defs.json";
+    const [globalDoc, langText, defs] = await Promise.all([
+      !inventory || inventory.has(globalsPath)
+        ? client.fetchPackJson<unknown>(pack.id, globalsPath)
+        : null,
+      client.fetchPackText(pack.id, "texts/en_US.lang"),
+      !inventory || inventory.has(defsPath)
+        ? client.fetchPackJson<UiDefsFile>(pack.id, defsPath)
+        : null,
+    ]);
     mergeGlobalVariables(globals, globalDoc);
-
-    const langText = await client.fetchPackText(pack.id, "texts/en_US.lang");
     if (langText != null) Object.assign(lang, parseLangFile(langText));
-
-    const defs = await client.fetchPackJson<UiDefsFile>(
-      pack.id,
-      "ui/_ui_defs.json",
-    );
     if (!defs || !Array.isArray(defs.ui_defs)) continue;
     for (const entry of defs.ui_defs) {
       if (typeof entry !== "string" || !entry) continue;
@@ -100,9 +109,7 @@ export async function loadUiFileSet(client: UiLoadClient): Promise<UiFileSet> {
 
   const files: UiFileSource[] = [];
   for (const pack of packs) {
-    const inventory = Array.isArray(pack.uiFiles)
-      ? new Set(pack.uiFiles.map(normalizeUiPath))
-      : null;
+    const inventory = inventories.get(pack.id);
     const packPaths = inventory
       ? paths.filter((path) => inventory.has(path))
       : paths;

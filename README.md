@@ -132,6 +132,27 @@ await ctx.bot.clickThrough({
 
 `bot.closeForm()` dismisses whatever is open (action, modal, or custom).
 
+`bot.getForm()` and `bot.waitForForm()` return the menu or modal body in
+`OpenForm.body`. Like the title, it preserves translated rawtext JSON so the
+addon can assert the received translation keys and arguments. Custom form
+elements remain in `OpenForm.content`.
+
+To time a transition, read a compact receipt before clicking. The bot records
+the response write and the next form packet read on the same monotonic clock,
+before its tick queue and JSON decoding. This includes the network and server,
+excludes the status reply, and cannot measure client rendering. A canceled,
+failed or mismatched submission fails the timed read. Use the full form to
+check which screen arrived.
+
+```ts
+const current = await bot.waitForFormReceipt();
+await bot.clickButton("Next", { hover: false });
+const next = await bot.waitForFormReceipt(current.sequence);
+const page = await bot.waitForForm();
+assertEquals(page.title, "Page 2");
+assertEquals(next.buttonCount, page.buttons?.length);
+```
+
 ## Run it
 
 Start the bot against BDS, not against a proxy:

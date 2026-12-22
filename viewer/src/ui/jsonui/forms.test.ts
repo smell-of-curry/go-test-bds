@@ -51,6 +51,31 @@ describe("custom form fields", () => {
     assert.equal(fields[1]!["#custom_toggle_state"], true);
     assert.equal(fields[2]!["#custom_toggle_state"], false);
   });
+  it("projects localized input labels, placeholder and default values", () => {
+    const [empty, filled] = customFormCollection(
+      JSON.stringify([
+        {
+          type: "input",
+          text: "Search",
+          placeholder: "Pokémon name",
+          default: "",
+        },
+        {
+          type: "input",
+          text: "Search",
+          placeholder: "Pokémon name",
+          default: "Pikachu",
+        },
+      ]),
+    );
+    assert.equal(empty!["#factory_control_id"], "input");
+    assert.equal(empty!["#custom_text"], "Search");
+    assert.equal(empty!["#custom_placeholder_text"], "Pokémon name");
+    assert.equal(empty!["#custom_input_text"], "");
+    assert.equal(filled!["#custom_placeholder_text"], "");
+    assert.equal(filled!["#custom_input_text"], "Pikachu");
+    assert.equal(filled!["#custom_input_enabled"], true);
+  });
   it("rejects corrupt and unsupported content instead of filming an empty form", () => {
     assert.throws(
       () => customFormCollection('[{"text":Format}]'),

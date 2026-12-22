@@ -68,7 +68,7 @@ test("viewer smoke: fixture stream yields exact scene counts", async ({
     devServer = await createServer({
       root: viewerRoot,
       configFile: join(viewerRoot, "vite.config.ts"),
-      server: { host: "127.0.0.1", port: 5174, strictPort: false },
+      server: { host: "127.0.0.1", port: 5174, strictPort: false, hmr: false },
     });
     await devServer.listen();
     const base = devServer.resolvedUrls?.local[0];
@@ -152,9 +152,13 @@ test("viewer smoke: fixture stream yields exact scene counts", async ({
       `screenshot looks blank: ${JSON.stringify(samples)}`,
     ).toBe(true);
   } finally {
-    await page.close().catch(() => undefined);
-    await devServer?.close();
-    await fixture.close();
+    const closingVite = devServer?.close();
+    devServer?.httpServer?.closeAllConnections();
+    await Promise.all([
+      page.close().catch(() => undefined),
+      closingVite,
+      fixture.close(),
+    ]);
   }
 });
 

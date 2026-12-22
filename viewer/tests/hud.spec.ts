@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import {
+  closeFixtureHttpServer,
   createPushableStream,
   loadJsonlFrames,
   type JsonlFrame,
@@ -66,8 +67,7 @@ test("installed Mojangles paints base label colors and format overrides", async 
       .locator("#font-color-probe")
       .screenshot({ path: testInfo.outputPath("mojangles-colors.png") });
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -96,7 +96,7 @@ async function startHarness(bootstrap?: JsonlFrame[]): Promise<Harness> {
   const vite: ViteDevServer = await createServer({
     root: viewerRoot,
     configFile: join(viewerRoot, "vite.config.ts"),
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, strictPort: false, hmr: false },
   });
   await vite.listen();
   const base = vite.resolvedUrls?.local[0];
@@ -131,10 +131,9 @@ async function startHarness(bootstrap?: JsonlFrame[]): Promise<Harness> {
     broadcast: (frame) => stream.broadcast(frame),
     close: async () => {
       stream.closeAll();
-      await new Promise<void>((resolve, reject) =>
-        http.close((err) => (err ? reject(err) : resolve())),
-      );
-      await vite.close();
+      const closingVite = vite.close();
+      vite.httpServer?.closeAllConnections();
+      await Promise.all([closeFixtureHttpServer(http), closingVite]);
     },
   };
 }
@@ -201,8 +200,7 @@ test("chat event renders coloured line in player HUD", async ({ page }) => {
     );
     if (!got.canvas) expect(got.shadow).toContain("2px 2px");
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -246,8 +244,7 @@ test("title event shows title and action bar", async ({ page }) => {
     expect(got.subtitle).toContain("Charizard");
     expect(got.action).toContain("Press F");
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -306,8 +303,7 @@ test("hotbar and health render from actor on keyframe", async ({ page }) => {
     expect(got.slots[0]?.text).toContain("32");
     expect(got.slots[2]?.text).toMatch(/diamond sword/i);
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });
 
@@ -339,7 +335,6 @@ test("block change spawns a break particle burst", async ({ page }) => {
     const n = await page.evaluate(() => window.__viewer!.hudBurstCount);
     expect(n).toBeGreaterThan(0);
   } finally {
-    await page.close().catch(() => undefined);
-    await h.close();
+    await Promise.all([page.close().catch(() => undefined), h.close()]);
   }
 });

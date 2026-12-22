@@ -317,26 +317,36 @@ test("UI file loads overlap with a bounded fanout and retain pack/file precedenc
 
 test("an optional UI inventory skips known misses without dropping undeclared overrides", async () => {
   const requests: string[] = [];
+  const metadata: string[] = [];
   const client: UiLoadClient = {
     getPacks: async () => [
-      { id: "base", uiFiles: ["ui/main.json", "ui/extra.json"] },
+      {
+        id: "base",
+        uiFiles: ["ui/_ui_defs.json", "ui/main.json", "ui/extra.json"],
+      },
       { id: "override", uiFiles: ["ui/main.json"], priority: 1 },
       { id: "entities", uiFiles: [], priority: 2 },
     ],
     fetchPackText: async () => null,
     fetchPackJson: async <T>(pack: string, path: string): Promise<T | null> => {
-      if (path.endsWith("_ui_defs.json"))
+      if (path.endsWith("_ui_defs.json")) {
+        metadata.push(`${pack}/${path}`);
         return (
           pack === "base"
             ? { ui_defs: ["ui/main.json", "ui/extra.json"] }
             : null
         ) as T | null;
-      if (path.endsWith("_global_variables.json")) return null;
+      }
+      if (path.endsWith("_global_variables.json")) {
+        metadata.push(`${pack}/${path}`);
+        return null;
+      }
       requests.push(`${pack}/${path}`);
       return { namespace: "sample", main: { type: "label", text: pack } } as T;
     },
   };
   const loaded = await loadUiFileSet(client);
+  assert.deepEqual(metadata, ["base/ui/_ui_defs.json"]);
   assert.deepEqual(requests.sort(), [
     "base/ui/extra.json",
     "base/ui/main.json",

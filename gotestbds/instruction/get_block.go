@@ -29,7 +29,20 @@ func (g *GetBlock) Run(ctx context.Context, b *bot.Bot) error {
 		if _, ok := a.World().Chunk(chunkPos); !ok {
 			return fmt.Errorf("chunk not loaded at block %v (chunk %v)", pos, chunkPos)
 		}
-		name, properties := a.World().Block(pos).EncodeBlock()
+		rid, loaded := a.World().NetworkBlockRuntimeID(pos, 0)
+		if !loaded {
+			return fmt.Errorf("block outside loaded column at %v", pos)
+		}
+		name, properties, known := a.World().ResolveNetworkBlockState(rid)
+		if !known {
+			g.result = map[string]any{
+				"name": "gotestbds:unknown", "properties": map[string]any{},
+				"networkRuntimeId": rid,
+				"hashedRuntimeIds": a.World().UsesHashedRuntimeIDs(),
+				"customStateCount": a.World().CustomStateCount(),
+			}
+			return nil
+		}
 		if properties == nil {
 			properties = map[string]any{}
 		}

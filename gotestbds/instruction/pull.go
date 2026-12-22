@@ -139,16 +139,24 @@ func DefaultPull(callbacker Callbacker) *Pull {
 	pull.Register(create[DialogueResponse]())
 	pull.Register(create[GetState]())
 	pull.Register(create[GetInventory]())
+	pull.Register(create[GetInventoryReceipts]())
 	pull.Register(create[GetForm]())
 	pull.Register(create[GetBlock]())
 	pull.Register(create[GetNearbyEntities]())
 	pull.Register(create[GetMessages]())
 	pull.Register(create[WaitForForm]())
+	pull.Register(create[WaitForFormReceipt]())
 	pull.Register(create[WaitForMessage]())
 	pull.Register(create[ClickFormButton]())
-	// Registered hubless so a suite that hovers before clicking still works
-	// against a bot with no viewer configured (validate + silent no-op);
-	// RegisterViewer re-registers it with the hub attached.
+	// Viewer bookkeeping is optional in ordinary addon runs. Register the
+	// hubless implementations so marks succeed silently and artifact pulls
+	// return an empty list. An explicit screenshot still reports that no
+	// subscriber is attached, rather than being silently ignored.
+	// RegisterViewer replaces these with hub-backed instructions when enabled.
+	pull.Register(create[ViewerMark]())
+	pull.Register(create[PullArtifacts]())
+	pull.Register(create[Screenshot]())
+	// Hovering is presentation-only: validate and no-op when no viewer exists.
 	pull.Register(create[HoverFormButton]())
 	return pull
 }

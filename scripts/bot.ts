@@ -17,6 +17,8 @@ import type {
   BotState,
   ClickedFormButton,
   Face,
+  FormReceipt,
+  InventoryReceiptReport,
   NearbyEntities,
   NearbyEntity,
   OpenForm,
@@ -136,6 +138,68 @@ export class Bot {
       },
     );
     return new Bot(player);
+  }
+
+  /**
+   * Request a reconnect and return a wrapper for the next initial spawn.
+   * Leave and rejoin can both happen between two polls of player.isValid.
+   * Subscribe first so a fast reconnect cannot erase the evidence of leaving.
+   * @param options Action, disconnect and replacement-spawn deadlines in ms.
+   * @returns A fresh bot for the same name after the original session leaves.
+   */
+  async rejoin(
+    options: {
+      actionTimeoutMs?: number;
+      leaveTimeoutMs?: number;
+      joinTimeoutMs?: number;
+    } = {},
+  ): Promise<Bot> {
+    const name = this.name;
+    const id = this.player.id;
+    let left = false;
+    let replacement: Player | undefined;
+    const leave = world.afterEvents.playerLeave.subscribe((event) => {
+      if (event.playerId === id && event.playerName === name) left = true;
+    });
+    try {
+      const spawn = world.afterEvents.playerSpawn.subscribe((event) => {
+        if (
+          left &&
+          event.initialSpawn &&
+          event.player.isValid &&
+          event.player.name === name
+        )
+          replacement = event.player;
+      });
+      try {
+        await runAction(
+          this.player,
+          "rejoin",
+          { delay: 1 },
+          this.opts(
+            options.actionTimeoutMs === undefined
+              ? undefined
+              : { timeoutMs: options.actionTimeoutMs },
+          ),
+        );
+        await waitForValue(() => (left ? true : undefined), {
+          timeoutMs: options.leaveTimeoutMs ?? 10_000,
+          description: "the original player leave event",
+        });
+        const player = await waitForValue(
+          () => (replacement?.isValid ? replacement : undefined),
+          {
+            timeoutMs: options.joinTimeoutMs ?? 90_000,
+            description: "the same client's replacement initial spawn",
+          },
+        );
+        return new Bot(player, this.defaults);
+      } finally {
+        world.afterEvents.playerSpawn.unsubscribe(spawn);
+      }
+    } finally {
+      world.afterEvents.playerLeave.unsubscribe(leave);
+    }
   }
 
   /**
@@ -458,6 +522,27 @@ export class Bot {
   }
 
   /**
+   * Observes a bounded trace of actual inbound inventory-related packets for
+   * one namespaced item. This never requests a server inventory resync.
+   * Start with `reset: true`, then read with the same item, optionally ending
+   * the trace with `stop: true`.
+   * @param item Exact namespaced item type to include in stack receipts.
+   * @param options Timeout overrides and trace start/stop controls.
+   * @returns Packet counts and recent scoped receipts.
+   */
+  async getInventoryReceipts(
+    item: string,
+    options?: RunActionOptions & { reset?: boolean; stop?: boolean },
+  ): Promise<InventoryReceiptReport> {
+    return runActionForData<"getInventoryReceipts", InventoryReceiptReport>(
+      this.player,
+      "getInventoryReceipts",
+      { item, reset: options?.reset ?? false, stop: options?.stop ?? false },
+      this.opts(options),
+    );
+  }
+
+  /**
    * Item used to force an inventory resync: obtainable only by command, so a
    * test's own items are never mistaken for it.
    *
@@ -580,6 +665,28 @@ export class Bot {
       this.player,
       "waitForForm",
       { timeoutMs },
+      { timeoutMs: timeoutMs + 15_000 },
+    );
+  }
+
+  /**
+   * Waits for an open form without fetching its contents or answering it.
+   * Pass the previous receipt's sequence after clicking to time the transition
+   * on the bot's clock, excluding the status bridge and client rendering.
+   *
+   * @param afterSequence The submitted form's sequence, or zero for metadata only.
+   * @param timeoutMs How long the bot should wait. Defaults to 15 000.
+   * @returns Metadata and, when requested, elapsed time to the next packet.
+   * @throws {InstructionError} on timeout or a missing or stale submission.
+   */
+  async waitForFormReceipt(
+    afterSequence = 0,
+    timeoutMs = 15_000,
+  ): Promise<FormReceipt> {
+    return runActionForData<"waitForFormReceipt", FormReceipt>(
+      this.player,
+      "waitForFormReceipt",
+      { timeoutMs, afterSequence },
       { timeoutMs: timeoutMs + 15_000 },
     );
   }

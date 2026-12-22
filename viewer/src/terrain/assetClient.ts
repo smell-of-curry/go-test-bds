@@ -1,4 +1,5 @@
 import type { PackIndex, PackInfo } from "./types";
+import { clearGeometryLookup } from "../geometry/lookup";
 import { bitmapFromTga } from "./tga";
 
 /**
@@ -14,6 +15,7 @@ export class AssetClient {
   private readonly bytes = new Map<string, Promise<ArrayBuffer | null>>();
   private readonly json = new Map<string, Promise<unknown | null>>();
   private readonly images = new Map<string, Promise<ImageBitmap | null>>();
+  private readonly layers = new Map<string, Record<string, boolean>>();
 
   /**
    * @param baseUrl - Viewer HTTP origin (no trailing slash), e.g. `http://127.0.0.1:24680`.
@@ -31,6 +33,19 @@ export class AssetClient {
     const res = await fetch(`${this.baseUrl}/packs`);
     if (!res.ok) throw new Error(`GET /packs → ${res.status}`);
     const packs = (await res.json()) as PackInfo[];
+    this.layers.clear();
+    for (const pack of packs) {
+      if (pack.layerFiles)
+        this.layers.set(
+          pack.id,
+          Object.fromEntries(
+            Object.entries(pack.layerFiles).map(([path, present]) => [
+              normalizePath(path),
+              present,
+            ]),
+          ),
+        );
+    }
     return packs.slice().sort((a, b) => a.priority - b.priority);
   }
 
@@ -65,6 +80,14 @@ export class AssetClient {
   }
 
   /**
+   * Synchronous index check for rendering a CSS URL after the index has loaded.
+   * @returns undefined when asset availability is not yet known.
+   */
+  indexedHas(path: string): boolean | undefined {
+    return this.index ? normalizePath(path) in this.index : undefined;
+  }
+
+  /**
    * Winning pack id for a path, or null if absent.
    *
    * @param path - Pack-relative path.
@@ -86,6 +109,12 @@ export class AssetClient {
     let p = this.bytes.get(key);
     if (!p) {
       p = (async () => {
+        // The index already enumerates the winning asset paths. Heuristic
+        // texture and geometry probes for absent paths should not become HTTP
+        // requests or browser console errors. Fall back to direct requests
+        // when a fixture or an older endpoint cannot provide an index.
+        const index = await this.getIndex().catch(() => null);
+        if (index && !(key in index)) return null;
         const res = await fetch(
           `${this.baseUrl}/asset/${key.split("/").map(encodeURIComponent).join("/")}`,
         );
@@ -179,6 +208,9 @@ export class AssetClient {
     path: string,
   ): Promise<T | null> {
     const key = normalizePath(path);
+    // An explicit false belongs to this particular layer, not the winning
+    // index. Older or partial inventories still use the ordinary HTTP probe.
+    if (this.layers.get(packId)?.[key] === false) return null;
     const res = await fetch(
       `${this.baseUrl}/pack/${encodeURIComponent(packId)}/${key
         .split("/")
@@ -203,6 +235,9 @@ export class AssetClient {
    */
   async fetchPackText(packId: string, path: string): Promise<string | null> {
     const key = normalizePath(path);
+    // An explicit false belongs to this particular layer, not the winning
+    // index. Older or partial inventories still use the ordinary HTTP probe.
+    if (this.layers.get(packId)?.[key] === false) return null;
     const res = await fetch(
       `${this.baseUrl}/pack/${encodeURIComponent(packId)}/${key
         .split("/")
@@ -237,9 +272,11 @@ export class AssetClient {
   clear(): void {
     this.index = null;
     this.indexPromise.current = null;
+    clearGeometryLookup(this);
     this.bytes.clear();
     this.json.clear();
     this.images.clear();
+    this.layers.clear();
   }
 }
 

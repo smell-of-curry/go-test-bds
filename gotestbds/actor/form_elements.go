@@ -128,7 +128,7 @@ func (i *FormInput) Default() string {
 
 // Placeholder ...
 func (i *FormInput) Placeholder() string {
-	return i.i.Placeholder
+	return i.i.Placeholder.String()
 }
 
 // ResponseValue ...
@@ -152,7 +152,7 @@ func (i *FormInput) UnmarshalJSON(data []byte) error {
 type inputInternals struct {
 	Text        Text   `json:"text"`
 	Default     string `json:"default"`
-	Placeholder string `json:"placeholder"`
+	Placeholder Text   `json:"placeholder"`
 }
 
 // FormToggle ...

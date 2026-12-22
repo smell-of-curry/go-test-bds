@@ -24,6 +24,7 @@ type actorData struct {
 	breakingPos   cube.Pos
 	breakingTick  int
 	abortBreaking bool
+	customMining  *customMiningState
 
 	chunkRadius   int
 	loadingCenter cube.Pos

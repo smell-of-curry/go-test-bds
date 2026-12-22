@@ -35,6 +35,7 @@ type formContentJSON struct {
 type formDataJSON struct {
 	Type    string            `json:"type"`
 	Title   string            `json:"title"`
+	Body    *string           `json:"body,omitempty"`
 	Buttons []formButtonJSON  `json:"buttons,omitempty"`
 	Button1 string            `json:"button1,omitempty"`
 	Button2 string            `json:"button2,omitempty"`
@@ -59,11 +60,15 @@ func formToData(f *actor.Form) *formDataJSON {
 	}
 	switch f.Type() {
 	case actor.FormTypeMenu:
+		body := f.ContentText()
+		out.Body = &body
 		buttons, _ := f.MenuFormButtons()
 		for _, b := range buttons {
 			out.Buttons = append(out.Buttons, buttonToJSON(b))
 		}
 	case actor.FormTypeModal:
+		body := f.ContentText()
+		out.Body = &body
 		b1, b2, _ := f.ModalFormButtons()
 		out.Button1 = b1.Text()
 		out.Button2 = b2.Text()

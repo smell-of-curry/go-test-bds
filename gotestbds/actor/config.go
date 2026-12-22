@@ -44,6 +44,7 @@ func (c Config) New() (actor *Actor) {
 	})
 
 	w := world.NewWorld(gameData.UseBlockNetworkIDHashes)
+	w.SetCustomBlockDefinitions(gameData.CustomBlocks)
 	w.SetDimension(gameData.Dimension)
 	w.AddEntity(pl)
 

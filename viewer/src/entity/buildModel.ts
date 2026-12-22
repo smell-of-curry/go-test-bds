@@ -244,7 +244,9 @@ export function geometryById(
   json: unknown,
   identifier: string,
 ): ParsedGeometry | null {
-  return parseGeometryById(json, identifier);
+  const exact = parseGeometryById(json, identifier);
+  const bare = identifier.replace(/^[^:]+:/, "");
+  return exact ?? (bare !== identifier ? parseGeometryById(json, bare) : null);
 }
 
 /**
