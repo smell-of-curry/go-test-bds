@@ -43,7 +43,12 @@ func (a *Actor) customBlockActions() []protocol.PlayerBlockAction {
 		if loaded && a.breakingTick > 0 && known && name == "minecraft:air" {
 			a.Handler().HandleBlockBreak(event.C(a), pos, mining.original)
 			a.finishBreaking()
-			return nil
+			// A zero-duration block can disappear on StartBreak alone. Tell
+			// BDS the input is released even when no StopBreak was needed.
+			// Leaving the server mining at this coordinate can immediately
+			// break a replacement block without a second player action.
+			action.Action = protocol.PlayerActionAbortBreak
+			return []protocol.PlayerBlockAction{action}
 		}
 		a.Handler().HandleAbortBreaking(event.C(a), pos)
 		started := a.breakingTick != 0

@@ -95,6 +95,7 @@ func TestKnownCustomMiningWaitsForObservedAir(t *testing.T) {
 		t.Fatal("air hash missing")
 	}
 	a.world.SetBlockRuntimeID(pos, air, 0) // same received path as UpdateBlock and UpdateSubChunkBlocks
+	sentMiningAction(t, a, conn, protocol.PlayerActionAbortBreak, pos)
 	sentMiningAction(t, a, conn, -1, pos)
 	if handler.broken != 1 || handler.aborted != 0 || a.BreakingBlock() {
 		t.Fatal("server air update did not finish the custom break")
@@ -127,5 +128,24 @@ func TestCustomMiningUsesDurationAndCanAbort(t *testing.T) {
 	sentMiningAction(t, a, conn, protocol.PlayerActionAbortBreak, pos)
 	if rid, _ := a.world.NetworkBlockRuntimeID(pos, 0); rid != original || handler.aborted != 1 || handler.broken != 0 || a.BreakingBlock() {
 		t.Fatal("custom abort changed the client block or reported success")
+	}
+}
+
+func TestInstantCustomBreakReleasesBeforeReplacement(t *testing.T) {
+	a, conn, handler, pos, original := customMiningFixture(t, map[string]any{})
+	if _, err := a.StartBreakingBlock(pos); err != nil {
+		t.Fatal(err)
+	}
+	sentMiningAction(t, a, conn, protocol.PlayerActionStartBreak, pos)
+	air, ok := dfworld.DefaultBlockRegistry.RuntimeIDToHash(dfworld.BlockRuntimeID(block.Air{}))
+	if !ok {
+		t.Fatal("air hash missing")
+	}
+	a.world.SetBlockRuntimeID(pos, air, 0)
+	sentMiningAction(t, a, conn, protocol.PlayerActionAbortBreak, pos)
+	a.world.SetBlockRuntimeID(pos, original, 0)
+	sentMiningAction(t, a, conn, -1, pos)
+	if handler.broken != 1 || handler.aborted != 0 || a.BreakingBlock() {
+		t.Fatal("instant mining must release the server input without a second break callback")
 	}
 }
