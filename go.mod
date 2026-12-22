@@ -6,6 +6,7 @@ require (
 	github.com/FDUTCH/Pathfinder v0.0.0-20250802000749-2bc6b6bbf97d
 	github.com/FDUTCH/dummy_item_blocks v0.0.0-20251114174505-8e5ffc1c2c7c
 	github.com/df-mc/dragonfly v0.11.6
+	github.com/df-mc/go-nethernet v1.0.27-0.20261104184408-4c06b550759d
 	github.com/go-gl/mathgl v1.2.0
 	github.com/google/uuid v1.6.0
 	github.com/pion/ice/v4 v4.4.8
@@ -18,7 +19,6 @@ require (
 	github.com/brentp/intintmap v0.0.0-20251106190759-56907b1f8479 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/coreos/go-oidc/v3 v3.17.0 // indirect
-	github.com/df-mc/go-nethernet v1.0.27-0.20261104184408-4c06b550759d // indirect
 	github.com/df-mc/go-playfab/v2 v2.0.2 // indirect
 	github.com/df-mc/go-xsapi/v2 v2.0.3 // indirect
 	github.com/df-mc/goleveldb v1.1.9 // indirect

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/df-mc/go-nethernet"
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
 	"github.com/sandertv/gophertunnel/minecraft"
@@ -146,7 +147,11 @@ func dialTransport(ctx context.Context, local string, dial func(context.Context)
 		timedOut := errors.Is(handshake.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
 		cancel()
 		if err != nil && conn != nil {
-			_ = conn.Close()
+			// A failed NetherNet dial can wrap a nil *Conn in a non-nil net.Conn.
+			// Close only a real, partially opened transport before retrying.
+			if peer, ok := conn.(*nethernet.Conn); !ok || peer != nil {
+				_ = conn.Close()
+			}
 			conn = nil
 		}
 		release()

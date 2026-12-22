@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/df-mc/go-nethernet"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -227,6 +228,27 @@ func TestTransportRetriesWrappedDeadline(t *testing.T) {
 		})
 		if err != nil || conn != client || calls != 2 {
 			t.Fatalf("wrapped timeout retry: conn=%v, error=%v, attempts=%d", conn, err, calls)
+		}
+	})
+}
+
+// Reproduce the concrete failure value returned by a timed out loopback session.
+func TestTransportRetriesTypedNilNetherNetConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		defer server.Close()
+		calls := 0
+		conn, err := dialTransport(t.Context(), "127.0.0.1:19132", func(context.Context) (net.Conn, error) {
+			calls++
+			if calls == 1 {
+				var peer *nethernet.Conn
+				return peer, fmt.Errorf("start ICE: %w", context.DeadlineExceeded)
+			}
+			return client, nil
+		})
+		if err != nil || conn != client || calls != 2 {
+			t.Fatalf("got err=%v after %d attempts", err, calls)
 		}
 	})
 }
