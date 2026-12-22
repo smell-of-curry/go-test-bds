@@ -6,8 +6,5 @@
 //   - packet.ItemRegistry / GameData.Items — item component NBT
 //   - packet.SyncActorProperty / GameData.PropertyData — entity property defs
 //
-// Concurrency: Registries are written on the bot goroutine at join (and when
-// SyncActorProperty arrives) and snapshotted into immutable viewer frames on
-// that same goroutine. HTTP never reads Registries directly. Callers must not
-// share a Registries pointer across goroutines without external sync.
+// Read and write registries only on the bot goroutine.
 package wire

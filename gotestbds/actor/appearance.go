@@ -21,8 +21,7 @@ import (
 // skin as a custom one.
 const skinIDPrefix = "gotestbds:"
 
-// Appearance is one player's skin, ready for the viewer snapshot and the
-// PNG endpoint. RGBA is not retained; PNG is the encoded form of the wire bytes.
+// Appearance stores a player's received skin as PNG and metadata.
 type Appearance struct {
 	Hash     string
 	Width    int

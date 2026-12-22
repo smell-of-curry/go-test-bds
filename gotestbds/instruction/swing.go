@@ -9,7 +9,7 @@ import (
 )
 
 // SwingArm swings this bot's arm. The server relays the swing to nearby
-// players, so other bots and the viewer see it; nothing is hit or used.
+// players. Nothing is hit or used.
 type SwingArm struct{}
 
 // Name is the instruction name.

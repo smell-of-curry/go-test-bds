@@ -195,7 +195,7 @@ func TestBlockAtUnloadedVersusAir(t *testing.T) {
 	}
 }
 
-// TestColumnRevisionBumps covers every mutation path the viewer cache keys on.
+// TestColumnRevisionBumps covers every column mutation path.
 func TestColumnRevisionBumps(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 

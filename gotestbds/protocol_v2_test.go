@@ -68,6 +68,16 @@ func TestDecodeActionEnvelope(t *testing.T) {
 	})
 }
 
+func TestLegacyVisualInstructionsFailBeforeDispatch(t *testing.T) {
+	pull := instruction.DefaultPull(nil)
+	for _, action := range []string{"screenshot", "hoverFormButton", "viewerMark", "pullArtifacts"} {
+		status, message, data := Dispatch(nil, pull, nil, action, nil)
+		if status != StatusError || !strings.Contains(message, action) || data != nil {
+			t.Fatalf("unexpected result for removed action %s: %s %q %v", action, status, message, data)
+		}
+	}
+}
+
 func TestMarshalStatusEnvelope(t *testing.T) {
 	t.Run("omits id and data when empty", func(t *testing.T) {
 		b, err := MarshalStatusEnvelope("", StatusSuccess, "", nil)

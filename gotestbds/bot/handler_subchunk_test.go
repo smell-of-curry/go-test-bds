@@ -16,7 +16,7 @@ import (
 // TestSubChunkHandlerAllAirCompletesColumn covers the state a column above
 // ground level always ends in: the sub-chunks holding sky come back as all-air
 // with no payload, and a column that never retires those requests stays partial
-// for the rest of the session — which the viewer draws as a hole.
+// for the rest of the session.
 func TestSubChunkHandlerAllAirCompletesColumn(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 
@@ -63,7 +63,7 @@ func TestSubChunkHandlerAllAirCompletesColumn(t *testing.T) {
 
 // TestSubChunkHandlerFailureLeavesColumnPending covers the other half: a result
 // that is not an answer must not retire a request, so the column stays partial
-// and the viewer keeps drawing the missing data as missing.
+// and missing data stays marked as missing.
 func TestSubChunkHandlerFailureLeavesColumnPending(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 

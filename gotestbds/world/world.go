@@ -322,9 +322,7 @@ func (w *World) decodeRuntimeID(rid uint32) uint32 {
 	return rid
 }
 
-// DecodeNetworkRuntimeID is the exported form of decodeRuntimeID for snapshot
-// encoding. The viewer must name blocks from the same local ID the bot uses
-// for physics, while still carrying the raw network rid as an opaque fallback.
+// DecodeNetworkRuntimeID returns the same local ID used for movement and physics.
 //
 // @param rid The ID as stored in a chunk or block update.
 // @returns the local runtime ID, or the input unchanged when it is already one.
@@ -417,8 +415,7 @@ func (w *World) CustomBlockMiningDuration(pos cube.Pos) (time.Duration, bool) {
 }
 
 // Columns returns every column in the current dimension, including ones whose
-// blocks have not yet arrived (requested / partial). The viewer needs State,
-// which Chunks() alone does not expose.
+// blocks have not yet arrived, with their current load state.
 func (w *World) Columns() iter.Seq2[world.ChunkPos, *Column] {
 	return func(yield func(world.ChunkPos, *Column) bool) {
 		for pos, col := range w.chunks[w.dimension] {

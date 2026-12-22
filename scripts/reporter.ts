@@ -18,10 +18,7 @@ export interface TestResult {
   skipReason?: string;
   /** Lines the test emitted through `ctx.log`. */
   logs: string[];
-  /**
-   * Screenshots/videos drained at test end. Late uploads may arrive on
-   * {@link RunResult.artifacts} instead — each artefact carries suite/test.
-   */
+  /** Optional evidence added by an external test integration. */
   artifacts?: TestArtifact[];
 }
 
@@ -54,10 +51,7 @@ export interface RunResult {
   durationMs: number;
   suites: SuiteResult[];
   totals: RunTotals;
-  /**
-   * Artefacts pulled at run end (includes late video uploads that missed
-   * their testEnd pull).
-   */
+  /** Optional run-wide evidence from an external test integration. */
   artifacts?: TestArtifact[];
 }
 

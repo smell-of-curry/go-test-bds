@@ -40,25 +40,22 @@ type Actor struct {
 
 	conn Conn
 
-	// wireReg is nil until a viewer asks for join-sequence definitions.
+	// wireReg stays nil until the caller requests join definitions.
 	// Written only on the bot goroutine.
 	wireReg *wire.Registries
-	// pendingActorProps holds SyncActorProperty packets that arrive during join,
-	// before a viewer enables wireReg.
+	// pendingActorProps holds join-time property definitions for lazy decoding.
 	pendingActorProps []*packet.SyncActorProperty
 
-	// skins is keyed by player UUID. Written from packet handlers and read
-	// from the viewer encoder, both on the bot goroutine.
+	// skins is keyed by player UUID and accessed on the bot goroutine.
 	skins         map[uuid.UUID]Appearance
 	unlistedSkins map[uuid.UUID]bool
-	// Accessed on the actor goroutine by packet handlers and viewer snapshots.
+	// bossBars is owned by the actor goroutine.
 	bossBars map[int64]BossBar
 
 	cmdMu   sync.Mutex
 	cmdWait map[uuid.UUID]chan CommandResult
 
-	// passive skips local movement. Shadow mode sets it: the real client owns
-	// position, and gravity plus SendMovement would fight that.
+	// Passive actors follow externally supplied movement.
 	passive bool
 }
 
@@ -550,7 +547,7 @@ func (a *Actor) ReceiveForm(form *Form) {
 }
 
 // ReceiveFormAt records when the connection returned a form, before the
-// packet queue, JSON parsing, viewer or status channel can add latency.
+// packet queue, JSON parsing or status channel can add latency.
 func (a *Actor) ReceiveFormAt(form *Form, at time.Time) {
 	form.recordReceipt(a.lastForm, at)
 	ctx := event.C(a)
@@ -571,8 +568,6 @@ func (a *Actor) LastForm() (*Form, bool) {
 }
 
 // DismissForm marks the open form used without sending ModalFormResponse.
-//
-// Shadow mode calls this when the real client already answered.
 func (a *Actor) DismissForm() {
 	if a.lastForm != nil {
 		a.lastForm.used = true
@@ -615,8 +610,6 @@ func (a *Actor) LastDialogue() (*Dialogue, bool) {
 }
 
 // DismissDialogue marks the open NPC dialogue used without sending NPCRequest.
-//
-// Shadow mode calls this when the real client already closed or answered it.
 func (a *Actor) DismissDialogue() {
 	if a.lastDialogue != nil {
 		a.lastDialogue.used = true
@@ -1074,8 +1067,6 @@ func (a *Actor) CurrentContainer() (*Container, bool) {
 }
 
 // DismissContainer marks the open container closed without sending ContainerClose.
-//
-// Shadow mode calls this when the real client already closed the window.
 func (a *Actor) DismissContainer() {
 	if a.container != nil {
 		a.container.closed = true

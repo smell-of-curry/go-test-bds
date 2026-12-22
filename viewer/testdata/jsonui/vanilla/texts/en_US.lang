@@ -1,5 +1,0 @@
-## Vanilla fixture lang (override target)
-hud.ping.label=VANILLA Ping: 
-fixture.shared=vanilla
-fixture.only_vanilla=only vanilla
-fixture.with_tab=hello	# trail

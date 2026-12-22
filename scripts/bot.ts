@@ -1,20 +1,11 @@
 import { type Player, type Vector3, world } from "@minecraft/server";
 import { runAction, runActionForData, type RunActionOptions } from "./client";
 
-/** Options for {@link Bot.screenshot}. */
-export interface ScreenshotOptions extends RunActionOptions {
-  /**
-   * Skip the capture harness's mesh-settle grace so the still fires the
-   * moment the target tick renders. Use for short-lived UI (a title card
-   * holding ~4s loses the race against a ~10s settle wait); the trade-off is
-   * far columns may still be meshing in the frame.
-   */
-  noSettle?: boolean;
-}
 import type {
   BlockAtPosition,
   BotInventory,
   BotState,
+  BotTitle,
   ClickedFormButton,
   Face,
   FormReceipt,
@@ -23,31 +14,34 @@ import type {
   NearbyEntity,
   OpenForm,
   Pos,
-  PullArtifactsResult,
   ReceivedMessages,
-  ScreenshotResult,
-  TestArtifact,
   Vec3,
   MovementInput,
-  ViewerMarkParams,
 } from "./types";
 import { TimeoutError, waitForValue, type WaitOptions } from "./wait";
 
-/** Options for a single form click ({@link Bot.clickButton} / {@link Bot.clickButtonAt}). */
-export interface FormClickOptions extends RunActionOptions {
-  /**
-   * Visually hover the button in the attached viewer before clicking, so a
-   * recording shows the choice settling before it fires. Presentation only:
-   * with no viewer attached the hover is an instant no-op, and hover failures
-   * never fail the click. Defaults to true.
-   */
+/** @deprecated Remove explicit hover options. Only real clients can hover. */
+interface LegacyClickOptions {
+  /** Existing callers may still suppress the legacy hover with false. */
   hover?: boolean;
-  /** How long the hover holds before the click, in milliseconds. Defaults to 800. */
-  hoverMs?: number;
 }
 
+function requireHeadlessClick(options?: LegacyClickOptions): void {
+  if (
+    options?.hover ||
+    (options && "hoverMs" in options && options.hoverMs !== undefined)
+  ) {
+    throw new Error(
+      "Hover requires a real game client. Send a headless form response without hover options.",
+    );
+  }
+}
+
+/** Options for a single form click ({@link Bot.clickButton} / {@link Bot.clickButtonAt}). */
+export type FormClickOptions = RunActionOptions & LegacyClickOptions;
+
 /** Options for {@link Bot.clickThrough}. */
-export interface ClickThroughOptions {
+export interface ClickThroughOptions extends LegacyClickOptions {
   /**
    * Checked before each form and after each click; the walk stops when it
    * returns true.
@@ -73,10 +67,6 @@ export interface ClickThroughOptions {
   onForm?: (form: OpenForm) => void;
   /** What the walk is waiting for, quoted in timeout messages. */
   description?: string;
-  /** Hover each button in the viewer before clicking it. Defaults to true. */
-  hover?: boolean;
-  /** How long each hover holds, in milliseconds. Defaults to 800. */
-  hoverMs?: number;
 }
 
 /**
@@ -626,6 +616,19 @@ export class Bot {
   }
 
   /**
+   * Returns the last raw SetTitle state, including the action bar and
+   * subtitle. This measures packet delivery without evaluating the HUD.
+   */
+  async getTitle(options?: RunActionOptions): Promise<BotTitle> {
+    return runActionForData<"getTitle", BotTitle>(
+      this.player,
+      "getTitle",
+      {},
+      this.opts(options),
+    );
+  }
+
+  /**
    * Reads the messages the bot has received recently.
    *
    * @param limit Maximum number of messages, newest last.
@@ -731,18 +734,7 @@ export class Bot {
     text: string,
     options?: FormClickOptions,
   ): Promise<ClickedFormButton> {
-    if (options?.hover !== false) {
-      // Resolving the label to an index costs a getForm round trip, so it
-      // lives inside the best-effort hover path rather than the click itself.
-      try {
-        const form = await this.getForm(options);
-        const index = form ? resolveFormButtonIndex(form, text) : -1;
-        if (index >= 0)
-          await this.hoverFormButton(index, options?.hoverMs, options);
-      } catch {
-        // Hovering is presentation only; never fail the click on it.
-      }
-    }
+    requireHeadlessClick(options);
     return runActionForData<"clickFormButton", ClickedFormButton>(
       this.player,
       "clickFormButton",
@@ -762,43 +754,13 @@ export class Bot {
     index: number,
     options?: FormClickOptions,
   ): Promise<ClickedFormButton> {
-    if (options?.hover !== false)
-      await this.hoverFormButton(index, options?.hoverMs, options);
+    requireHeadlessClick(options);
     return runActionForData<"clickFormButton", ClickedFormButton>(
       this.player,
       "clickFormButton",
       { text: "", index },
       this.opts(options),
     );
-  }
-
-  /**
-   * Visually hovers a button on the open form in the attached viewer, so a
-   * recording shows the choice settling before it is clicked.
-   *
-   * Presentation only: with no viewer attached the bot validates the form and
-   * returns immediately, and every error is swallowed — a missing form or
-   * viewer must never fail the suite.
-   *
-   * @param index Zero-based button index to hover.
-   * @param ms How long the hover holds, in milliseconds. Defaults to 800.
-   * @param options Timeout overrides.
-   */
-  async hoverFormButton(
-    index: number,
-    ms = 800,
-    options?: RunActionOptions,
-  ): Promise<void> {
-    try {
-      await runAction(
-        this.player,
-        "hoverFormButton",
-        { index, ms },
-        this.opts({ timeoutMs: ms + 15_000, ...options }),
-      );
-    } catch {
-      // Best-effort: hovering exists for recordings, not correctness.
-    }
   }
 
   /**
@@ -833,14 +795,13 @@ export class Bot {
    * `formTimeoutMs`, while `until` is still false.
    */
   async clickThrough(options: ClickThroughOptions): Promise<OpenForm[]> {
+    requireHeadlessClick(options);
     const {
       until,
       button = 0,
       maxForms = 20,
       formTimeoutMs = 15_000,
       onForm,
-      hover = true,
-      hoverMs,
     } = options;
     const goal = options.description ?? "the expected state";
     const answered: OpenForm[] = [];
@@ -870,18 +831,8 @@ export class Bot {
       onForm?.(form);
       answered.push(form);
       const choice = typeof button === "function" ? button(form) : button;
-      if (hover) {
-        // The form is already in hand, so label choices resolve locally
-        // instead of paying clickButton's getForm round trip.
-        const index =
-          typeof choice === "number"
-            ? choice
-            : resolveFormButtonIndex(form, choice);
-        if (index >= 0) await this.hoverFormButton(index, hoverMs);
-      }
-      if (typeof choice === "number")
-        await this.clickButtonAt(choice, { hover: false });
-      else await this.clickButton(choice, { hover: false });
+      if (typeof choice === "number") await this.clickButtonAt(choice);
+      else await this.clickButton(choice);
     }
 
     return answered;
@@ -910,79 +861,6 @@ export class Bot {
    */
   async dismissForm(options?: RunActionOptions): Promise<void> {
     return this.closeForm(options);
-  }
-
-  // --- viewer ----------------------------------------------------------------
-
-  /**
-   * Asks the attached capture harness for a still of this bot's view.
-   *
-   * @param label Free-text label slugged into the artefact filename.
-   * @param options Timeout overrides (default 30 000 ms for the capture) and
-   * `noSettle` to skip the harness's mesh-settle grace — for short-lived UI
-   * like a title card that expires before a ~10s settle wait finishes.
-   * @returns The written screenshot artefact.
-   * @throws {InstructionError} if no viewer is attached or the capture fails.
-   */
-  async screenshot(
-    label = "",
-    options?: ScreenshotOptions,
-  ): Promise<ScreenshotResult> {
-    const captureTimeoutMs = options?.timeoutMs ?? 30_000;
-    return runActionForData<"screenshot", ScreenshotResult>(
-      this.player,
-      "screenshot",
-      {
-        label,
-        timeoutMs: captureTimeoutMs,
-        noSettle: options?.noSettle ?? false,
-      },
-      { ...this.opts(options), timeoutMs: captureTimeoutMs + 5_000 },
-    );
-  }
-
-  /**
-   * Broadcasts a run-lifecycle mark to every bot's viewer stream.
-   *
-   * @param mark Mark fields matching the on-wire `mark` frame.
-   * @param options Timeout overrides.
-   * @returns A promise resolving once the bot confirms the action.
-   */
-  async viewerMark(
-    mark: ViewerMarkParams,
-    options?: RunActionOptions,
-  ): Promise<void> {
-    await runAction(
-      this.player,
-      "viewerMark",
-      {
-        phase: mark.phase,
-        runId: mark.runId ?? "",
-        suite: mark.suite ?? "",
-        test: mark.test ?? "",
-        status: mark.status ?? "",
-        message: mark.message ?? "",
-        elapsedMs: mark.elapsedMs ?? 0,
-        issuedAtMs: mark.issuedAtMs ?? 0,
-      },
-      this.opts(options),
-    );
-  }
-
-  /**
-   * Drains artefacts written since the last pull.
-   *
-   * @param options Timeout overrides.
-   * @returns Artefacts accumulated since the previous pull.
-   */
-  async pullArtifacts(options?: RunActionOptions): Promise<TestArtifact[]> {
-    const data = await runActionForData<"pullArtifacts", PullArtifactsResult>(
-      this.player,
-      "pullArtifacts",
-      {},
-      this.opts(options),
-    );
-    return data.artifacts ?? [];
   }
 }
 

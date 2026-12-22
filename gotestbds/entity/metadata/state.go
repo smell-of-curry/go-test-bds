@@ -11,9 +11,7 @@ type State struct {
 	nameTag                                                                             string
 	box                                                                                 cube.BBox
 
-	// Numeric metadata props decoded alongside the flags. The viewer streams
-	// every value that Decode understands — dropping one costs a later stage a
-	// Molang query — so they live here rather than only inside Box().
+	// Preserve all numeric metadata properties decoded alongside the flags.
 	variant, markVariant int32
 	scale                float64
 	hasVariant           bool
@@ -26,8 +24,7 @@ type State struct {
 	hasAir      bool
 	hasAirMax   bool
 
-	// swingSeq counts arm swings observed via packet.Animate. The viewer
-	// diffs the counter to trigger a one-shot swing animation.
+	// swingSeq counts arm swings observed via packet.Animate.
 	swingSeq uint32
 }
 
@@ -92,10 +89,6 @@ func (s *State) Box() cube.BBox {
 }
 
 // Flags returns every boolean flag Decode understands, keyed by camelCase name.
-//
-// The viewer ships this map wholesale into entity snapshots. Omitting a flag
-// that later Molang stages read is a silent wrong answer, so the set is the
-// Decode set — nothing more is invented, nothing that lands is dropped.
 //
 // @returns flag name → current value.
 func (s *State) Flags() map[string]bool {

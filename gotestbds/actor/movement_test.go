@@ -11,7 +11,7 @@ import (
 	botworld "github.com/smell-of-curry/go-test-bds/gotestbds/world"
 )
 
-// A real client owns its position in shadow mode, even over loaded air.
+// External positions must remain stable for passive actors, even over loaded air.
 func TestPassiveTickDoesNotSimulateGravity(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	a := Config{Conn: navStubConn{pos: mgl32.Vec3{0.5, 65, 0.5}}}.New()

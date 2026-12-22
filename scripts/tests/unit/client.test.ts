@@ -62,6 +62,62 @@ describe("client", () => {
     resetFakeSystem();
   });
 
+  it("uses one client instruction per click without a visual preflight", async () => {
+    const client = new Bot(bot as unknown as Player);
+    const pending = client.clickButton("Confirm");
+    assert.equal(bot.messages.length, 1);
+    const request = JSON.parse(
+      bot.messages[0].slice(INSTRUCTION_PREFIX.length),
+    );
+    assert.equal(request.action, "clickFormButton");
+    const answer = { text: "Confirm", index: 2 };
+    replyToLatest(bot, "success", { data: answer });
+    assert.deepEqual(await pending, answer);
+
+    const byIndex = client.clickButtonAt(2, { hover: false });
+    assert.equal(bot.messages.length, 2);
+    replyToLatest(bot, "success", { data: answer });
+    assert.deepEqual(await byIndex, answer);
+  });
+
+  it("rejects visual click options before acting", async () => {
+    const client = new Bot(bot as unknown as Player);
+    await assert.rejects(
+      client.clickButton("Confirm", { hover: true }),
+      /real game client/,
+    );
+    await assert.rejects(
+      client.clickButtonAt(0, { hover: true }),
+      /real game client/,
+    );
+    await assert.rejects(
+      client.clickThrough({ until: () => true, hover: true }),
+      /real game client/,
+    );
+    assert.equal(bot.messages.length, 0);
+  });
+
+  it("observes raw title packets independently of the client UI", async () => {
+    const client = new Bot(bot as unknown as Player);
+    const pending = client.getTitle();
+    const request = JSON.parse(
+      bot.messages[0].slice(INSTRUCTION_PREFIX.length),
+    );
+    assert.equal(request.action, "getTitle");
+    const data = {
+      title: JSON.stringify({ rawtext: [{ translate: "test.title" }] }),
+      subtitle: "sub",
+      actionBar: "a",
+      fadeInTicks: 1,
+      stayTicks: 20,
+      fadeOutTicks: 4,
+      sequence: 7,
+      tick: 90,
+    };
+    replyToLatest(bot, "success", { data });
+    assert.deepEqual(await pending, data);
+  });
+
   it("records an entire rejoin between two polls and releases both subscriptions", async () => {
     const original = new Bot(bot as unknown as Player);
     const other = createFakePlayer("Other");
@@ -111,7 +167,7 @@ describe("client", () => {
       message: "active",
     });
     await assert.rejects(
-      runAction(stale as unknown as Player, "pullArtifacts", {}),
+      runAction(stale as unknown as Player, "getState", { chunkRadius: 0 }),
       (error) => error === disconnected,
     );
     replyToLatest(bot, "success");

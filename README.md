@@ -1,32 +1,18 @@
 # go-test-bds
 
-A headless Minecraft Bedrock client. It joins your server, plays it like a
-player, and renders what that client sees. In a browser, or as a 60 fps
-video, on a machine with no Minecraft installed.
+Headless Bedrock clients for testing Minecraft Script API add-ons against
+a real Bedrock Dedicated Server (BDS). Run several players together, inspect
+the packets each one received, and compare those observations with server state.
 
-<p align="center">
-  <img src="images/battle.gif" width="260" alt="A battle on a custom server, rendered from the packets the bot received">
-  <img src="images/town.gif" width="260" alt="A player walking out of a stone gate into a custom city">
-  <img src="images/charizard.gif" width="260" alt="A resource-pack entity, frame-stepped offline by the viewer">
-</p>
+The Go executable uses [gophertunnel](https://github.com/Sandertv/gophertunnel)
+to connect the bots. The TypeScript SDK runs inside your add-on. It includes
+player actions, packet observations, assertions, cleanup hooks and structured
+CI reporting. Neither piece requires a browser, GPU, game installation or
+vanilla texture download.
 
-<p align="center">
-  <sub>No Minecraft client. The bot joined a real server. This viewer drew the frames.</sub>
-</p>
-
-Built on [gophertunnel](https://github.com/Sandertv/gophertunnel). The bot is a
-real network client, so a test hits the same packets, forms, and rejections a
-phone does. The viewer turns that packet stream into a three.js world: blocks,
-resource-pack models, animations, skins, and the server's JSON UI.
-
-Two pieces ship together:
-
-- **A Go binary** that connects one or more bots.
-- **A TypeScript SDK** (`go-test-bds` on npm via GitHub) that your addon imports
-  to write tests: a bot wrapper, a runner, assertions, and a JSON report for CI.
-
-Models and textures in the clips above belong to the server that was recorded.
-This repo does not ship them.
+For screenshots, focus and control layout, drive a separate game client.
+A bot can verify a form's contents or a selected index. Only the player who
+opened a private form can capture the pixels it produced.
 
 ## How a test runs
 
@@ -34,9 +20,9 @@ The addon is the test runner. The bot is a player. Chat is the wire between
 them, because chat is the only bidirectional channel the Script API has to a
 client.
 
-1. **Boot a server the bot is allowed to join.** `online-mode=false`, allowlist
-   off. Dial BDS directly. The bot has no Xbox Live identity, so a proxy that
-   demands a Microsoft login will refuse it.
+1. **Boot an isolated server for offline tests.** Use a disposable BDS world
+   that accepts the offline bot identities. Dial the test server directly.
+   Leave live server authentication and allowlists unchanged.
 2. **Start the bots.** One process, as many clients as you ask for. They show
    up as normal players, with a stable UUID across runs so persisted player
    data still matches.
@@ -52,15 +38,14 @@ client.
    can time out on its own.
 6. **Assert both sides.** The Script API is what the server believes.
    Observation instructions (`getState`, `getInventory`, `getForm`, `getBlock`,
-   `getNearbyEntities`, `getMessages`) return what the _client_ was told. A
+   `getNearbyEntities`, `getMessages`, `getTitle`) return what the _client_ was told. A
    desync the server cannot see is a failed test. That is the point.
 7. **Clean up even when the test fails.** `ctx.track` runs in reverse on pass,
    fail, or timeout. Register the cleanup when you create the thing, or the
    first failure leaves entities behind and the next test fails for the wrong
    reason.
 8. **Print a result CI can read.** One `[GOTESTBDS]` JSON line per event on
-   stdout. A viewer, if one is attached, adds stills and a webm. Missing
-   capture never fails a test.
+   stdout. Capture and report any native game evidence separately.
 
 ```mermaid
 sequenceDiagram
@@ -146,7 +131,7 @@ check which screen arrived.
 
 ```ts
 const current = await bot.waitForFormReceipt();
-await bot.clickButton("Next", { hover: false });
+await bot.clickButton("Next");
 const next = await bot.waitForFormReceipt(current.sequence);
 const page = await bot.waitForForm();
 assertEquals(page.title, "Page 2");
@@ -230,73 +215,28 @@ An observation is only as good as what BDS pushes.
   cleared) before reading. Pass `{ sync: false }` to read the stale copy on
   purpose. That is how you assert what the client has _not_ been told.
 
-## Watch a run
+## Check title delivery
 
-`--viewer` opens an HTTP hub (default `127.0.0.1:24680`) that streams world
-snapshots and, with `--viewer-app`, serves the three.js app:
-
-```
-http://127.0.0.1:24680/?bot=Test%20Bot
-```
-
-`C` cycles first-person, follow, and orbit. From a test:
+`bot.getTitle()` returns the latest raw `SetTitle` state including subtitle,
+action bar, fade timings, a mutation sequence and the bot tick of the read.
+The sequence resets on reconnect. The snapshot remains available after the
+text would have faded. A new sequence and the expected text establish packet
+delivery, not whether a HUD rendered it.
 
 ```typescript
-await ctx.screenshot("after-the-shrine-lights-up");
+const before = await ctx.bot.getTitle();
+ctx.track(() => ctx.bot.player.onScreenDisplay.setActionBar(""));
+ctx.bot.player.onScreenDisplay.setActionBar("Ready");
+await assertEventually(
+  async () => {
+    const after = await ctx.bot.getTitle();
+    return (
+      after.sequence > before.sequence && after.actionBar.includes("Ready")
+    );
+  },
+  { description: "the client to receive the Ready action bar" },
+);
 ```
-
-That returns null when nobody is rendering. The same test runs in CI with or
-without a viewer. Stills and one `run.webm` show up as artefacts on `testEnd`
-and `runEnd`.
-
-Pack-specific HUD, title tokens, and form routing live in an extension
-directory (`--viewer-extensions`). The viewer paints the server's JSON UI
-without per-pack code. The extension API is in
-[viewer/README.md](viewer/README.md#viewer-extensions).
-
-## Render a short
-
-Record a take while the bot plays, then render it later. Film mode does not
-open a live stream. It replays the recording on a virtual clock, one output
-frame at a time, so motion, animation, particles, and the sky all read virtual
-time. The default camera is the actor. A camera track replaces it after the
-fact, so you can re-shoot the camera without playing the scene again. Software
-GL is enough (`--gpu` defaults to SwiftShader).
-
-Build the viewer once (`cd viewer && npm install && npm run build`). Record
-from the repo root while the bot plays:
-
-```bash
-go run . --viewer --viewer-app ./viewer/dist --record ./take \
-  --address 127.0.0.1:19134 --name "Test Bot"
-```
-
-Render that take afterwards, from `viewer/`:
-
-```bash
-npm run film -- render \
-  --take ../take --bot "Test Bot" \
-  --from 0 --to 8 \
-  --width 1080 --height 1920 --fps 60 \
-  --out ./clip.mp4
-```
-
-Odd sizes are padded by one pixel for the encoder. Diagnostic HUD, name tags,
-and view bobbing stay off unless you ask for them. Details are in
-[viewer/README.md](viewer/README.md#film-mode).
-
-This is enough to film a server that has no real client in the loop. Bots
-stage the scene and record the take. The viewer renders every frame. A separate
-editor can lay titles, music, and a generated voice on top. That editor is not
-this repo. The picture is.
-
-<p align="center">
-  <img src="images/short.jpg" width="280" alt="A finished vertical short. The city footage is the viewer. The title sits on top.">
-</p>
-
-<p align="center">
-  <sub>A promo short cut from a take like the clips above. Footage from this viewer. Type and voice from elsewhere.</sub>
-</p>
 
 ## Report to CI
 
@@ -312,7 +252,7 @@ Whatever supervises BDS tails stdout and decides the build. No log scraping.
 | Module        | Role                                                                                     |
 | ------------- | ---------------------------------------------------------------------------------------- |
 | `bot.ts`      | Actions and observations                                                                 |
-| `runner.ts`   | Suites, timeouts, tag filters, hooks, `ctx.track`, `ctx.screenshot`                      |
+| `runner.ts`   | Suites, timeouts, tag filters, hooks, `ctx.track`                                        |
 | `assert.ts`   | `assertNearPosition`, `assertBlockAt`, `assertEventually`, and the usual equality checks |
 | `wait.ts`     | `waitFor`, `waitForValue`, `retry`, `sleep`. Timeouts name what they were waiting for    |
 | `reporter.ts` | `ConsoleReporter` for humans, `StructuredReporter` for CI                                |
@@ -320,33 +260,30 @@ Whatever supervises BDS tails stdout and decides the build. No log scraping.
 
 You should not build that envelope by hand. Use `Bot`.
 
+## Migrating from the viewer
+
+This is a breaking change. Pin the TypeScript dependency and bot executable to
+the same revision. Before switching a consumer, make these changes.
+
+- Remove `--viewer*`, `--title-token-prefix`, `--record` and `--shadow-*` from
+  launch commands. Remove active recording, viewer and shadow settings from
+  configuration and the corresponding `GOTESTBDS_*` environment variables.
+  Old files with capture disabled remain readable. Active legacy modes
+  produce a startup error to prevent accidentally running an ordinary bot.
+- Replace `ctx.screenshot`, `bot.screenshot`, `bot.viewerMark`,
+  `bot.pullArtifacts` and `bot.hoverFormButton` with explicit checkpoints
+  in a real-client test. A native frame needs its own player, time, fixture
+  and build identity. Keep the existing packet and server assertions.
+- Remove hover options from form clicks. The legacy `hover: false` opt-out
+  remains accepted. Requesting a visual hover fails before sending a click.
+- The Go viewer, shadow proxy, resource asset manager, pack appearance
+  helpers, capture and film commands are retired. Existing recordings
+  depend on the matching historical source and pack versions. Export
+  anything you need before switching. Keep recordings private.
+- The CLI declines resource pack downloads. Test pack offers, downloads,
+  appearance and input on a real Minecraft client. The bot still decodes
+  custom block definitions supplied by the server for movement and mining.
+
 ## License
 
 [ISC](https://www.isc.org/licenses/).
-
-## Compare with a real client
-
-The optional shadow proxy forwards a real Bedrock client's packets to a local
-BDS and mirrors its state into the viewer. The real client owns movement; the
-viewer actor stays passive. This is a development listener without Xbox
-authentication, intended for a trusted local test server.
-
-```sh
-go run . --address 127.0.0.1:19132 --shadow-listen 127.0.0.1:19133 \
-  --viewer --viewer-address 127.0.0.1:19140 --viewer-app viewer/dist
-```
-
-Connect Minecraft to port 19133. Resource packs are downloaded during the
-initial probe; repeat `--shadow-pack /path/to/pack` to use local pack archives or
-directories instead. Environment equivalents are `GOTESTBDS_SHADOW_LISTEN` and
-`GOTESTBDS_SHADOW_PACKS` (comma-separated paths).
-
-For pixel-font UI rendering, set `GOTESTBDS_VIEWER_FONT_DIR` to a directory
-containing `Mojangles.ttf`, `default8.png`, and `default8.json` (when present)
-from your installed client before starting the viewer
-host. No Minecraft font is bundled. Without it, labels use the system fallback.
-The same variable enables the optional font raster tests in `viewer/`.
-
-Recovered real-client observations and outstanding comparison work are in
-[viewer/FINDINGS-jsonui.md](viewer/FINDINGS-jsonui.md). Automated regression
-checks do not establish complete visual parity with every Bedrock screen.

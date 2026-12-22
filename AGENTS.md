@@ -8,11 +8,9 @@
   project-specific fixtures stay downstream.
 - Commit straight to `main` here; consumers get changes via
   `npm i github:smell-of-curry/go-test-bds`.
-- Judge a capture by decoding it, not by the run reporting green: pull evenly
-  spaced frames out of the webm and read the burnt-in overlay, then say plainly
-  what the recording is worth. Every real bug in the viewer path — an empty
-  world after a teleport, columns stuck `partial`, a recording covering ten
-  seconds of a minute-long run — was found that way and was invisible otherwise.
+- Keep the SDK headless. Assert bot-observed packets alongside Script API
+  state. Use a separately driven game client for any visual acceptance checks.
+  A missing screenshot cannot establish that a player saw a screen.
 
 ## Learned Workspace Facts
 
@@ -75,10 +73,8 @@
   `scripts/index.ts`, so consumers compile the SDK source with their own bundler.
 - Configuration precedence for the binary is flags → environment
   (`GOTESTBDS_ADDRESS`, `GOTESTBDS_BOT_NAME`, `GOTESTBDS_BOTS`,
-  `GOTESTBDS_LOG_LEVEL`, `GOTESTBDS_TITLE_TOKEN_PREFIX`) → `config.toml`.
+  `GOTESTBDS_LOG_LEVEL`) → `config.toml`.
   CI and orchestrators use flags/env; `config.toml` is for local runs.
-  When the title-token prefix is still empty, the viewer reads
-  `bot.titleTokenPrefix` from the extensions `manifest.json`.
 - Bots have **no Xbox Live identity**, so they must connect to BDS directly
   (`online-mode=false`, allowlist off) — never through a proxy that terminates
   Xbox auth. In a typical deployment that is `instance.port + 2` on
@@ -122,34 +118,3 @@
   it for the status channel.
 - Target lib is pre-ES2022: `Array.prototype.at` is unavailable, use
   `arr[arr.length - 1]`.
-- `viewer/` is an optional in-repo web app — its own `package.json`, Vite and
-  Playwright, excluded from the root `tsconfig.json` and `eslint.config.mjs` so
-  the published SDK stays light — fed by the Go hub in `gotestbds/viewer` over
-  SSE, not a WebSocket: the viewer only listens and `EventSource` reconnects
-  itself. `viewer/PROTOCOL.md` is the normative wire contract and
-  `viewer/PLAN.md` the staged roadmap. Rendering never needs a behaviour pack:
-  `GameData.CustomBlocks` (`[]protocol.BlockEntry` — name plus the definition NBT
-  holding `minecraft:geometry` and `material_instances`) and
-  `packet.ItemRegistry` carry the custom definitions, and
-  `packet.ResourcePackStack` states outright that behaviour packs are never
-  downloaded. The vanilla baseline is Mojang's `bedrock-samples` pinned by tag
-  and fetched into a gitignored cache — depending on it is fine, vendoring it is
-  not (Minecraft EULA); it ships no `materials/`, no shaders and no font glyph
-  atlas, but `metadata/vanilladata_modules/mojang-blocks.json` is the complete
-  vanilla block-and-state list. Pack precedence follows `ResourcePackStack`
-  order with later winning, and a subpack is the highest
-  `memory_performance_tier` at or below the device tier.
-- Headless capture runs Chromium on software SwiftShader, which sets the real
-  limits. Drawing every block as an instance (~536k) made `page.screenshot()`
-  exceed 30 s; emitting only air-exposed faces (~95k) brings it to ~70 ms, so
-  the mesher has to cull. A PNG cannot ride the `[STATUS]` chat channel, so the
-  `screenshot` instruction writes into the artifact directory and returns path,
-  dimensions, bytes and tick. Playwright's `recordVideo` takes no frame rate and
-  Chromium emits a video frame only when the page paints, so an app that paints
-  on snapshot arrival records a time lapse; per-test segments were built and
-  reverted (short tests end before a fresh page paints, leaving blank files), so
-  it is one `run.webm` per run written with `--video-out` into the artifact
-  directory — POSTing it to the bot loses the race against the bot's own exit at
-  run end (`ECONNREFUSED`). When the hub serves the built app, hand `AppDir` to
-  `http.FileServer`: a root handler that 404s anything but `/` never serves
-  `/assets/*`, and a blank page reads as a stream failure.

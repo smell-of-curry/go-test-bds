@@ -43,8 +43,7 @@ type Column struct {
 	State         ColumnState
 
 	// Revision increments on every mutation of this column's blocks or load
-	// state. The world is single-goroutine, so a plain counter is enough —
-	// the viewer encoder keys its column cache on this to skip re-encoding.
+	// state. The world is single-goroutine, so a plain counter is enough.
 	Revision uint64
 
 	// pendingSubChunks is how many SubChunk entries this column still expects
