@@ -193,7 +193,7 @@ func (a *Actor) StartBreakingBlock(pos cube.Pos) (time.Duration, error) {
 		return math.MaxInt64, err
 	}
 
-	a.BlockFromViewDirection()
+	_, target, face := a.BlockFromViewDirection()
 
 	if a.Gamemode() == 1 {
 		ctx := event.C(a)
@@ -214,10 +214,22 @@ func (a *Actor) StartBreakingBlock(pos cube.Pos) (time.Duration, error) {
 		})
 	}
 
+	var custom *customMiningState
 	_, ok := bl.(block.Breakable)
 	if !ok {
-		name, _ := bl.EncodeBlock()
-		return math.MaxInt64, fmt.Errorf("block %v is unbreakable", name)
+		duration, mineable := a.world.CustomBlockMiningDuration(pos)
+		rid, loaded := a.world.NetworkBlockRuntimeID(pos, 0)
+		if !mineable || !loaded || !chunkLoadedAt(a.world, pos.Vec3()) {
+			name, _, known := a.world.ResolveNetworkBlockState(rid)
+			if !known || !loaded {
+				name, _ = bl.EncodeBlock()
+			}
+			return math.MaxInt64, fmt.Errorf("block %v is unbreakable", name)
+		}
+		if target != pos {
+			return math.MaxInt64, fmt.Errorf("custom mining target is not in view")
+		}
+		custom = &customMiningState{runtimeID: rid, face: face, duration: duration, original: bl}
 	}
 
 	ctx := event.C(a)
@@ -227,12 +239,23 @@ func (a *Actor) StartBreakingBlock(pos cube.Pos) (time.Duration, error) {
 
 	a.abortBreaking = false
 	a.breakingBlock = true
+	a.breakingTick = 0
 	a.breakingPos = pos
+	a.customMining = custom
+	if custom != nil {
+		return custom.duration, nil
+	}
 	return a.BreakTime(pos), nil
 }
 
 // BreakTime returns break time of the block at position passed.
 func (a *Actor) BreakTime(pos cube.Pos) time.Duration {
+	bl := a.world.Block(pos)
+	if _, vanilla := bl.(block.Breakable); !vanilla {
+		if duration, ok := a.world.CustomBlockMiningDuration(pos); ok {
+			return duration
+		}
+	}
 	_, aquaAffinity := a.Armour().Helmet().Enchantment(enchantment.AquaAffinity)
 	ctx := block.BreakContext{
 		Airborne:     !a.OnGround(),
@@ -249,7 +272,7 @@ func (a *Actor) BreakTime(pos cube.Pos) time.Duration {
 			ctx.ConduitPowerLevel = e.Level()
 		}
 	}
-	return block.BreakDuration(a.world.Block(pos), a.HeldItem(), ctx)
+	return block.BreakDuration(bl, a.HeldItem(), ctx)
 }
 
 // InsideOfWater returns whether the Actor is inside the water.

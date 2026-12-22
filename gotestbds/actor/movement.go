@@ -272,9 +272,9 @@ func (a *Actor) fillMovementBitset() {
 	if a.Sprinting() {
 		a.movementBitset.Set(packet.InputFlagSprinting)
 	}
-	if a.BreakingBlock() {
-		a.movementBitset.Set(packet.InputFlagPerformBlockActions)
-	}
+	// A custom mining action may wait for server confirmation without sending
+	// another block action. Set the flag only when this packet has actions.
+	a.movementBitset.Unset(packet.InputFlagPerformBlockActions)
 	a.movementBitset.Unset(packet.InputFlagPerformItemInteraction)
 }
 
@@ -329,6 +329,7 @@ func (a *Actor) SendMovement() {
 		RawMoveVector:     moveVector,
 	}
 	if actions := a.blockActions(); len(actions) > 0 {
+		pk.InputData.Set(packet.InputFlagPerformBlockActions)
 		pk.BlockActions = protocol.Option(actions)
 	}
 	if a.vehicleUniqueID != 0 {
@@ -497,6 +498,9 @@ func (a *Actor) blockActions() []protocol.PlayerBlockAction {
 	if !a.breakingBlock {
 		return nil
 	}
+	if a.customMining != nil {
+		return a.customBlockActions()
+	}
 
 	action := protocol.PlayerBlockAction{
 		Action:   protocol.PlayerActionStartBreak,
@@ -532,6 +536,7 @@ func (a *Actor) finishBreaking() {
 	a.breakingTick = 0
 	a.breakingBlock = false
 	a.abortBreaking = false
+	a.customMining = nil
 }
 
 // AbortBreaking makes Actor cancel block breaking.

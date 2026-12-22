@@ -22,11 +22,14 @@ func (*BreakBlock) Name() string {
 
 // Run is the function that runs the instruction.
 func (action *BreakBlock) Run(ctx context.Context, b *bot.Bot) error {
-	breakCh := make(chan bool)
+	// A timeout may race the actor's callback. Keep that callback from
+	// blocking the tick loop when the instruction has already returned.
+	breakCh := make(chan bool, 1)
 	err := execute(b, func(a *actor.Actor) error {
 		action.Callbacker.SetBreakingCallback(func(b bool) { breakCh <- b })
 		_, err := a.StartBreakingBlock(cube.Pos(action.Pos))
 		if err != nil {
+			action.Callbacker.SetBreakingCallback(nil)
 			return fmt.Errorf("unable to start breaking block err: %w", err)
 		}
 		return nil

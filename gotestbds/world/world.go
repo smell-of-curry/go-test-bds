@@ -4,6 +4,7 @@ import (
 	"iter"
 	"maps"
 	"math"
+	"time"
 
 	_ "unsafe"
 
@@ -383,6 +384,36 @@ func (w *World) ResolveNetworkBlockState(rid uint32) (string, map[string]any, bo
 	}
 	name, states := block.EncodeBlock()
 	return name, states, true
+}
+
+// CustomBlockMiningDuration returns the mining time for an exact received
+// custom state at pos. Unknown or ambiguous IDs and non-minable definitions
+// are not candidates for custom mining.
+func (w *World) CustomBlockMiningDuration(pos cube.Pos) (time.Duration, bool) {
+	rid, loaded := w.NetworkBlockRuntimeID(pos, 0)
+	if !loaded || !w.hashedIDs {
+		return 0, false
+	}
+	name, _, known := w.ResolveNetworkBlockState(rid)
+	state, custom, ambiguous := w.customStates.Lookup(rid)
+	if !known || !custom || ambiguous || state.Name != name {
+		return 0, false
+	}
+	var definition *protocol.BlockEntry
+	for i := range w.customDefinitions {
+		entry := &w.customDefinitions[i]
+		if entry.Name != name {
+			continue
+		}
+		if definition != nil {
+			return 0, false
+		}
+		definition = entry
+	}
+	if definition == nil {
+		return 0, false
+	}
+	return wire.BlockMiningDuration(*definition)
 }
 
 // Columns returns every column in the current dimension, including ones whose
