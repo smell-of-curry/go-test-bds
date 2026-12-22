@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Player } from "@minecraft/server";
-import { Bot } from "../../bot";
 import {
   cancelAllInstructions,
   InstructionError,
@@ -168,7 +167,7 @@ describe("client", () => {
       message: "active",
     });
     await assert.rejects(
-      runAction(stale as unknown as Player, "pullArtifacts", {}),
+      runAction(stale as unknown as Player, "getState", {}),
       (error) => error === disconnected,
     );
     replyToLatest(bot, "success");
