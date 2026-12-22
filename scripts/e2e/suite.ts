@@ -7,9 +7,7 @@ import {
   assertEquals,
   assertEventually,
   assertNearPosition,
-  Bot,
   defineSuite,
-  runAction,
   seconds,
   type TestSuite,
 } from "../index";
@@ -226,21 +224,10 @@ export const protocolSuite: TestSuite = defineSuite({
       name: "intentional rejoin replaces the old player session",
       timeoutMs: seconds(100),
       async run(ctx) {
-        const original = ctx.bot;
-        const name = original.name;
-        await runAction(
-          original.player,
-          "rejoin",
-          { delay: 1 },
-          { timeoutMs: seconds(15) },
-        );
-        await assertEventually(() => !original.isConnected, {
-          timeoutMs: seconds(30),
-          description: "the original player connection to close",
-        });
-
-        const returned = await Bot.waitForJoin(name, {
-          timeoutMs: seconds(45),
+        const returned = await ctx.bot.rejoin({
+          actionTimeoutMs: seconds(15),
+          leaveTimeoutMs: seconds(30),
+          joinTimeoutMs: seconds(45),
         });
         ctx.bots[0] = returned;
         const state = await returned.getState({ timeoutMs: seconds(15) });
