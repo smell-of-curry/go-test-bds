@@ -167,7 +167,7 @@ describe("client", () => {
       message: "active",
     });
     await assert.rejects(
-      runAction(stale as unknown as Player, "getState", {}),
+      runAction(stale as unknown as Player, "getState", { chunkRadius: 0 }),
       (error) => error === disconnected,
     );
     replyToLatest(bot, "success");
