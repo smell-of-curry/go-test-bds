@@ -99,6 +99,8 @@ export interface FormReceipt {
 export interface OpenForm {
   type: "menu" | "modal" | "custom";
   title: string;
+  /** Menu/modal body as received by the bot, preserving translated rawtext JSON. */
+  body?: string;
   /** Present for menu forms. */
   buttons?: FormButtonContent[];
   /** Present for modal forms. */

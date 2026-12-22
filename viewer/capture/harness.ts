@@ -573,7 +573,7 @@ export async function runHarness(opts: HarnessOptions): Promise<void> {
 
     if (type === "capture" || frame.type === "capture") {
       await safe(log, () =>
-        handleCapture(frame as CaptureFrame, {
+        handleCapture(frame as CaptureFrame, atMs, {
           opts,
           log,
           stillsPage: pageRef.page,
@@ -817,52 +817,116 @@ function noteSuiteBoundary(
   gate.open = suite;
 }
 
-async function handleCapture(
-  frame: CaptureFrame,
-  ctx: {
-    opts: HarnessOptions;
-    log: Logger;
-    stillsPage: Page;
-    mark: MarkState;
-  },
-): Promise<void> {
-  const { opts, log, stillsPage, mark } = ctx;
-  const minTick = frame.minTick;
-  const timeoutMs = frame.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS;
+/**
+ * Remaining time from the original SSE arrival, not from dequeue.
+ * @param deadline Absolute deadline on the harness clock.
+ * @param now Current time, supplied by deterministic unit fixtures.
+ * @returns milliseconds left, clamped to zero.
+ */
+export function remainingCaptureMs(deadline: number, now = Date.now()): number {
+  return Math.max(0, Math.floor(deadline - now));
+}
+
+/**
+ * Budgets one capture stage out of the caller's remaining time.
+ * @param deadline Absolute harness-clock deadline.
+ * @param phase Stage name used in timeout diagnostics.
+ * @param reserve Time reserved for later stages.
+ * @returns milliseconds for this stage.
+ * @throws when the caller's usable window has elapsed.
+ */
+function captureTimeout(deadline: number, phase: string, reserve = 0): number {
+  const remaining = remainingCaptureMs(deadline) - reserve;
+  if (remaining <= 0)
+    throw new Error(`capture deadline exceeded during ${phase}`);
+  return remaining;
+}
+
+/**
+ * Bounds a Playwright operation without a native per-call timeout.
+ * @param deadline Absolute harness-clock deadline.
+ * @param phase Stage name used in diagnostics.
+ * @param work Browser operation to await.
+ * @returns the operation result before the deadline.
+ */
+async function withinCaptureDeadline<T>(
+  deadline: number,
+  phase: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const ms = captureTimeout(deadline, phase);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await stillsPage.waitForFunction(
-      (need) => {
-        const v = (
-          window as unknown as {
-            __viewer?: {
-              schemaOk: boolean;
-              tick: number;
-              assetsSettled: boolean;
-            };
-          }
-        ).__viewer;
-        // assetsSettled = atlas ready OR failed (placeholder fallback). Still
-        // must not fire while the deliberate loading screen is up.
-        return !!v && v.schemaOk && v.tick >= need && v.assetsSettled;
-      },
-      minTick,
-      // Timer polling, not the default rAF: a backgrounded page may never
-      // grant an animation frame, and the predicate has to keep running.
-      { timeout: timeoutMs, polling: 250 },
-    );
-    await stillsPage.evaluate((budgetMs) => {
+    return await Promise.race([
+      work(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`capture deadline exceeded during ${phase}`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
+ * Capture a ready frame while keeping all stages inside the caller's window.
+ * @param stillsPage Playwright page displaying the bot state.
+ * @param frame Requested tick and capture settings.
+ * @param deadline Deadline computed at SSE arrival.
+ * @param log Capture diagnostics logger.
+ * @returns screenshot bytes and their rendered tick.
+ */
+export async function captureReadyFrame(
+  stillsPage: Pick<Page, "waitForFunction" | "evaluate" | "screenshot">,
+  frame: CaptureFrame,
+  deadline: number,
+  log: Pick<Logger, "warn">,
+): Promise<{ png: Buffer; tick: number }> {
+  const minTick = frame.minTick;
+  const reserve = Math.min(
+    3000,
+    Math.max(
+      1,
+      Math.floor((frame.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS) / 5),
+    ),
+  );
+  const readyTimeout = captureTimeout(deadline, "render readiness", reserve);
+  await stillsPage.waitForFunction(
+    (need) => {
+      const v = (
+        window as unknown as {
+          __viewer?: {
+            schemaOk: boolean;
+            tick: number;
+            assetsSettled: boolean;
+          };
+        }
+      ).__viewer;
+      // The still must represent at least the requested tick, and the pack
+      // loader must have settled (including its placeholder fallback).
+      return !!v && v.schemaOk && v.tick >= need && v.assetsSettled;
+    },
+    minTick,
+    { timeout: readyTimeout, polling: 250 },
+  );
+  await withinCaptureDeadline(deadline, "mesh flush", () =>
+    stillsPage.evaluate((budgetMs) => {
       (
         window as unknown as {
           __viewer?: { flush: (budgetMs?: number) => void };
         }
       ).__viewer?.flush(budgetMs);
-    }, CAPTURE_FLUSH_BUDGET_MS);
-    // Settling is best-effort: while the world is still streaming columns the
-    // mesher never goes idle, so a hard wait here starved run 15's subway
-    // still for its whole budget ("Timeout 30000ms exceeded" — the Playwright
-    // default, not ours). The first gate already proved the wanted tick was
-    // rendered; a still with a few unmeshed far columns beats no still.
-    // noSettle skips even the grace — a ~4s title card loses that race.
+    }, CAPTURE_FLUSH_BUDGET_MS),
+  );
+
+  const grace = Math.min(
+    frame.noSettle ? 8000 : SETTLE_GRACE_MS,
+    remainingCaptureMs(deadline) - reserve,
+  );
+  if (grace > 0) {
     if (!frame.noSettle) {
       await stillsPage
         .waitForFunction(
@@ -870,18 +934,16 @@ async function handleCapture(
             (window as unknown as { __viewer?: { settled: boolean } }).__viewer
               ?.settled === true,
           undefined,
-          { polling: 250, timeout: SETTLE_GRACE_MS },
+          { polling: 250, timeout: grace },
         )
         .catch(() => {
           log.warn(
-            `capture: scene still meshing after ${SETTLE_GRACE_MS}ms; capturing anyway`,
+            `capture: scene still meshing after ${grace}ms; capturing anyway`,
           );
         });
     } else {
-      // An extension may arm a gate for short-lived HUD tokens (the server
-      // cache sees them before the title packet reaches the viewer). No
-      // matching gate is a no-op.
-      const label = frame.label ?? "";
+      // A registered extension gate may be needed for short-lived titles.
+      // No matching gate is a no-op, and its wait cannot starve the still.
       await stillsPage
         .waitForFunction(
           (wanted) => {
@@ -905,8 +967,8 @@ async function handleCapture(
             if (!gate) return true;
             return gate.ready(v?.titleTokens ?? {}, document);
           },
-          label,
-          { polling: 100, timeout: 8_000 },
+          frame.label ?? "",
+          { polling: 100, timeout: grace },
         )
         .catch(() => {
           log.warn(
@@ -914,35 +976,90 @@ async function handleCapture(
           );
         });
     }
+  }
 
-    const tick = await stillsPage.evaluate(
+  const tick = await withinCaptureDeadline(deadline, "render tick", () =>
+    stillsPage.evaluate(
       () => (window as unknown as { __viewer: { tick: number } }).__viewer.tick,
+    ),
+  );
+  // A page recreation can invalidate the first gate while captures are queued.
+  if (tick < minTick)
+    throw new Error(`render tick ${tick} is older than requested ${minTick}`);
+  const png = await stillsPage.screenshot({
+    type: "png",
+    timeout: captureTimeout(
+      deadline,
+      "screenshot",
+      Math.min(1000, Math.floor(reserve / 3)),
+    ),
+  });
+  return { png, tick };
+}
+
+async function handleCapture(
+  frame: CaptureFrame,
+  atMs: number,
+  ctx: {
+    opts: HarnessOptions;
+    log: Logger;
+    stillsPage: Page;
+    mark: MarkState;
+  },
+): Promise<void> {
+  const { opts, log, stillsPage, mark } = ctx;
+  const minTick = frame.minTick;
+  const timeoutMs = frame.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS;
+  // Keep the SSE receipt time even if startup, recovery or an earlier still
+  // delayed this request in the serialized queue.
+  const deadline = atMs + timeoutMs;
+  try {
+    const { png, tick } = await captureReadyFrame(
+      stillsPage,
+      frame,
+      deadline,
+      log,
     );
-    const png = await stillsPage.screenshot({ type: "png" });
-    await postArtifact(opts.stream, {
-      kind: "screenshot",
-      ext: "png",
-      bot: opts.bot,
-      body: Buffer.from(png),
-      captureId: frame.id,
-      tick,
-      width: opts.width,
-      height: opts.height,
-      runId: mark.runId,
-      suite: mark.suite,
-      test: mark.test,
-      label: frame.label,
-    });
-    await uploadJsonUiDump(stillsPage, opts, mark, frame.label, tick, log);
+    await postArtifact(
+      opts.stream,
+      {
+        kind: "screenshot",
+        ext: "png",
+        bot: opts.bot,
+        body: Buffer.from(png),
+        captureId: frame.id,
+        tick,
+        width: opts.width,
+        height: opts.height,
+        runId: mark.runId,
+        suite: mark.suite,
+        test: mark.test,
+        label: frame.label,
+      },
+      captureTimeout(deadline, "artifact upload"),
+    );
+    if (remainingCaptureMs(deadline) > 0) {
+      await uploadJsonUiDump(
+        stillsPage,
+        opts,
+        mark,
+        frame.label,
+        tick,
+        log,
+        deadline,
+      );
+    }
     log.info(`capture: uploaded still id=${frame.id} tick=${tick}`);
   } catch (err) {
     // Carry the real error: run 15 reported "within 239999ms" for a failure
     // that was actually a 30s default timeout on a different wait.
+    const failure = String(err).split("\n")[0]?.slice(0, 160);
+    const timedOut = err instanceof Error && err.name === "TimeoutError";
     const message =
       `no canvas frame reached tick ${minTick} within ${timeoutMs}ms ` +
-      `(${String(err).split("\n")[0]?.slice(0, 160)})`;
+      (timedOut ? `(capture deadline exceeded: ${failure})` : `(${failure})`);
     log.warn(`capture: ${message}`);
-    await postCaptureError(opts.stream, frame.id, message).catch((e) =>
+    await postCaptureError(opts.stream, frame.id, message, 1000).catch((e) =>
       log.warn(`capture: error POST failed: ${String(e)}`),
     );
   }
@@ -997,6 +1114,7 @@ async function uploadFailureStill(
  * @param label - Still label (becomes `<label>-jsonui.json`).
  * @param tick - World tick at capture.
  * @param log - Logger.
+ * @param deadline - Optional capture deadline for the best-effort dump.
  */
 async function uploadJsonUiDump(
   page: Page,
@@ -1005,35 +1123,47 @@ async function uploadJsonUiDump(
   label: string | undefined,
   tick: number,
   log: Logger,
+  deadline?: number,
 ): Promise<void> {
   try {
-    const dump = await page.evaluate(() => {
-      const v = (
-        window as unknown as {
-          __viewer?: { debugJsonUiDump?: () => unknown };
-        }
-      ).__viewer;
-      return v?.debugJsonUiDump?.() ?? null;
-    });
+    const readDump = () =>
+      page.evaluate(() => {
+        const v = (
+          window as unknown as {
+            __viewer?: { debugJsonUiDump?: () => unknown };
+          }
+        ).__viewer;
+        return v?.debugJsonUiDump?.() ?? null;
+      });
+    const dump =
+      deadline === undefined
+        ? await readDump()
+        : await withinCaptureDeadline(deadline, "JSON UI dump", readDump);
     if (!dump) {
       log.warn("capture: jsonui dump skipped (no debugJsonUiDump)");
       return;
     }
     const body = Buffer.from(JSON.stringify(dump), "utf8");
     const base = label && label.length > 0 ? label : "still";
-    await postArtifact(opts.stream, {
-      kind: "jsonui-dump",
-      ext: "json",
-      bot: opts.bot,
-      body,
-      tick,
-      width: opts.width,
-      height: opts.height,
-      runId: mark.runId,
-      suite: mark.suite,
-      test: mark.test,
-      label: `${base}-jsonui`,
-    });
+    await postArtifact(
+      opts.stream,
+      {
+        kind: "jsonui-dump",
+        ext: "json",
+        bot: opts.bot,
+        body,
+        tick,
+        width: opts.width,
+        height: opts.height,
+        runId: mark.runId,
+        suite: mark.suite,
+        test: mark.test,
+        label: `${base}-jsonui`,
+      },
+      deadline === undefined
+        ? undefined
+        : captureTimeout(deadline, "JSON UI dump upload"),
+    );
     log.info(
       `capture: uploaded jsonui dump label=${base}-jsonui bytes=${body.length}`,
     );
@@ -1063,12 +1193,14 @@ interface ArtifactHeaders {
  *
  * @param base - Viewer base URL (no trailing slash).
  * @param art - Artefact bytes + header metadata.
+ * @param timeoutMs - Optional total request budget for time-sensitive stills.
  * @returns resolves on HTTP 2xx.
  * @throws on non-2xx responses or network failure.
  */
 export async function postArtifact(
   base: string,
   art: ArtifactHeaders,
+  timeoutMs?: number,
 ): Promise<void> {
   const headers: Record<string, string> = {
     "Content-Type": "application/octet-stream",
@@ -1089,11 +1221,15 @@ export async function postArtifact(
   if (art.test !== undefined) headers["X-Artifact-Test"] = art.test;
   if (art.label !== undefined) headers["X-Artifact-Label"] = art.label;
 
-  const res = await httpRequest(`${base}/artifact`, {
-    method: "POST",
-    headers,
-    body: art.body,
-  });
+  const res = await httpRequest(
+    `${base}/artifact`,
+    {
+      method: "POST",
+      headers,
+      body: art.body,
+    },
+    timeoutMs,
+  );
   if (res.status < 200 || res.status >= 300) {
     throw new Error(
       `POST /artifact → ${res.status}: ${res.body.toString("utf8")}`,
@@ -1107,6 +1243,7 @@ export async function postArtifact(
  * @param base - Viewer base URL.
  * @param id - Capture id from the `capture` frame.
  * @param message - Human-readable failure reason.
+ * @param timeoutMs - Optional total request budget.
  * @returns resolves on HTTP 2xx.
  * @throws on non-2xx responses or network failure.
  */
@@ -1114,6 +1251,7 @@ export async function postCaptureError(
   base: string,
   id: string,
   message: string,
+  timeoutMs?: number,
 ): Promise<void> {
   const body = Buffer.from(JSON.stringify({ message }), "utf8");
   const res = await httpRequest(
@@ -1126,6 +1264,7 @@ export async function postCaptureError(
       },
       body,
     },
+    timeoutMs,
   );
   if (res.status < 200 || res.status >= 300) {
     throw new Error(
@@ -1328,25 +1467,48 @@ function subscribeSse(
 function httpRequest(
   url: string,
   init: { method: string; headers: Record<string, string>; body: Buffer },
+  timeoutMs?: number,
 ): Promise<{ status: number; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const lib = u.protocol === "https:" ? https : http;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
     const req = lib.request(
       url,
       { method: init.method, headers: init.headers },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () =>
-          resolve({
-            status: res.statusCode ?? 0,
-            body: Buffer.concat(chunks),
-          }),
-        );
+        res.on("end", () => {
+          clear();
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) });
+        });
+        res.on("error", (err) => {
+          clear();
+          reject(err);
+        });
+        res.on("aborted", () => {
+          clear();
+          reject(new Error("HTTP upload response aborted"));
+        });
       },
     );
-    req.on("error", reject);
+    req.on("error", (err) => {
+      clear();
+      reject(err);
+    });
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(
+        () =>
+          req.destroy(
+            new Error("capture deadline exceeded during HTTP upload"),
+          ),
+        timeoutMs,
+      );
+    }
     req.end(init.body);
   });
 }

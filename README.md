@@ -132,6 +132,11 @@ await ctx.bot.clickThrough({
 
 `bot.closeForm()` dismisses whatever is open (action, modal, or custom).
 
+`bot.getForm()` and `bot.waitForForm()` return the menu or modal body in
+`OpenForm.body`. Like the title, it preserves translated rawtext JSON so the
+addon can assert the received translation keys and arguments. Custom form
+elements remain in `OpenForm.content`.
+
 To time a transition, read a compact receipt before clicking. The bot records
 the response write and the next form packet read on the same monotonic clock,
 before its tick queue and JSON decoding. This includes the network and server,
