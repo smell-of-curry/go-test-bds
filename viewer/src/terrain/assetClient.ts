@@ -1,4 +1,5 @@
 import type { PackIndex, PackInfo } from "./types";
+import { clearGeometryLookup } from "../geometry/lookup";
 import { bitmapFromTga } from "./tga";
 
 /**
@@ -65,6 +66,14 @@ export class AssetClient {
   }
 
   /**
+   * Synchronous index check for rendering a CSS URL after the index has loaded.
+   * @returns undefined when asset availability is not yet known.
+   */
+  indexedHas(path: string): boolean | undefined {
+    return this.index ? normalizePath(path) in this.index : undefined;
+  }
+
+  /**
    * Winning pack id for a path, or null if absent.
    *
    * @param path - Pack-relative path.
@@ -86,6 +95,12 @@ export class AssetClient {
     let p = this.bytes.get(key);
     if (!p) {
       p = (async () => {
+        // The index already enumerates the winning asset paths. Heuristic
+        // texture and geometry probes for absent paths should not become HTTP
+        // requests or browser console errors. Fall back to direct requests
+        // when a fixture or an older endpoint cannot provide an index.
+        const index = await this.getIndex().catch(() => null);
+        if (index && !(key in index)) return null;
         const res = await fetch(
           `${this.baseUrl}/asset/${key.split("/").map(encodeURIComponent).join("/")}`,
         );
@@ -237,6 +252,7 @@ export class AssetClient {
   clear(): void {
     this.index = null;
     this.indexPromise.current = null;
+    clearGeometryLookup(this);
     this.bytes.clear();
     this.json.clear();
     this.images.clear();

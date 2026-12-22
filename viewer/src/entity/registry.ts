@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { PlayerSkin } from "../protocol";
 import type { AssetClient } from "../terrain/assetClient";
-import { normalizePath } from "../terrain/assetClient";
+import { clearGeometryLookup, geometryLookupFor } from "../geometry/lookup";
 import {
   applyEntityYaw,
   applyHeadPitch,
@@ -60,9 +60,6 @@ export class EntityModelRegistry {
   private readonly controllers = new Map<string, RenderControllerDef>();
   private readonly animations = new Map<string, ParsedAnimation>();
   private readonly animControllers = new Map<string, ParsedAnimController>();
-  /** geometry.* id → pack-relative `.geo.json` path. */
-  private readonly geoPaths = new Map<string, string>();
-  private readonly geoJsonCache = new Map<string, Promise<unknown | null>>();
   private readonly modelCache = new Map<
     string,
     Promise<BuiltEntityModel | null>
@@ -71,7 +68,6 @@ export class EntityModelRegistry {
     string,
     Promise<BuiltEntityModel | null>
   >();
-  private geoIndexBuilt = false;
   readonly itemIcons: ItemIconResolver;
 
   /**
@@ -284,13 +280,11 @@ export class EntityModelRegistry {
     this.controllers.clear();
     this.animations.clear();
     this.animControllers.clear();
-    this.geoPaths.clear();
-    this.geoJsonCache.clear();
+    clearGeometryLookup(this.client);
     for (const p of this.modelCache.values()) {
       void p.then((m) => m?.dispose());
     }
     this.modelCache.clear();
-    this.geoIndexBuilt = false;
   }
 
   /**
@@ -432,63 +426,11 @@ export class EntityModelRegistry {
    * @param geometryId - e.g. `geometry.humanoid.custom`.
    * @returns parsed JSON or null.
    */
-  private async loadGeometryJson(geometryId: string): Promise<unknown | null> {
-    const known = this.geoPaths.get(geometryId);
-    const candidates = known ? [known] : geometryPathCandidates(geometryId);
-
-    for (const c of candidates) {
-      const json = await this.fetchGeoPath(c);
-      if (!json) continue;
-      const key = normalizePath(c);
-      if (!this.geoPaths.has(geometryId)) this.geoPaths.set(geometryId, key);
-      return json;
-    }
-
-    // Heuristic miss — scan pack index once for identifier → path.
-    await this.ensureGeoIndex();
-    const fromIndex = this.geoPaths.get(geometryId);
-    if (!fromIndex) return null;
-    return this.fetchGeoPath(fromIndex);
-  }
-
-  /**
-   * @param path - Pack-relative geo path.
-   * @returns JSON or null.
-   */
-  private fetchGeoPath(path: string): Promise<unknown | null> {
-    const key = normalizePath(path);
-    let pending = this.geoJsonCache.get(key);
-    if (!pending) {
-      pending = this.client.fetchJson(key);
-      this.geoJsonCache.set(key, pending);
-    }
-    return pending;
-  }
-
-  /**
-   * Scan pack index for `.geo.json` files and index `description.identifier`.
-   * Runs once; large packs pay this on first geometry resolve.
-   */
-  private async ensureGeoIndex(): Promise<void> {
-    if (this.geoIndexBuilt) return;
-    this.geoIndexBuilt = true;
-    const index = await this.client.getIndex();
-    const paths = Object.keys(index).filter((p) => p.endsWith(".geo.json"));
-    await mapPool(paths, 16, async (path) => {
-      const json = await this.client.fetchJson(path);
-      if (!json || typeof json !== "object") return;
-      const ids = extractGeometryIdentifiers(json);
-      for (const id of ids) {
-        if (!this.geoPaths.has(id)) this.geoPaths.set(id, path);
-      }
-    });
-    // Legacy `models/mobs.json` holds geometry.humanoid.customSlim (no .geo.json).
-    const mobs = await this.fetchGeoPath("models/mobs.json");
-    if (mobs && typeof mobs === "object") {
-      for (const id of extractGeometryIdentifiers(mobs)) {
-        if (!this.geoPaths.has(id)) this.geoPaths.set(id, "models/mobs.json");
-      }
-    }
+  private loadGeometryJson(geometryId: string): Promise<unknown | null> {
+    return geometryLookupFor(this.client).resolve(
+      geometryId,
+      geometryPathCandidates(geometryId),
+    );
   }
 }
 
@@ -540,38 +482,13 @@ export function isAnimControllerPath(path: string): boolean {
  * @returns candidate paths.
  */
 export function geometryPathCandidates(geometryId: string): string[] {
-  const bare = geometryId.replace(/^geometry\./i, "");
+  const bare = geometryId.replace(/^[^:]+:/, "").replace(/^geometry\./i, "");
   return [
     `models/entity/${bare}.geo.json`,
     `models/${bare}.geo.json`,
     `models/entity/${bare}.json`,
     `models/${bare}.json`,
   ];
-}
-
-/**
- * @param json - Geometry document JSON.
- * @returns identifiers found.
- */
-function extractGeometryIdentifiers(json: unknown): string[] {
-  if (!json || typeof json !== "object") return [];
-  const obj = json as Record<string, unknown>;
-  const out: string[] = [];
-  const modern = obj["minecraft:geometry"];
-  if (Array.isArray(modern)) {
-    for (const entry of modern) {
-      if (!entry || typeof entry !== "object") continue;
-      const desc = (entry as Record<string, unknown>).description;
-      if (desc && typeof desc === "object") {
-        const id = (desc as Record<string, unknown>).identifier;
-        if (typeof id === "string") out.push(id);
-      }
-    }
-  }
-  for (const key of Object.keys(obj)) {
-    if (key.startsWith("geometry.")) out.push(key);
-  }
-  return out;
 }
 
 /**

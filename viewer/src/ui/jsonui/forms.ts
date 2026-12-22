@@ -219,7 +219,11 @@ export function customFormCollection(content: string): CollectionItem[] {
       throw new Error(`recorded custom-form field ${index} is not an object`);
     const field = value as Record<string, unknown>;
     const type = String(field.type ?? "label");
-    if (!["label", "header", "divider", "toggle", "dropdown"].includes(type)) {
+    if (
+      !["label", "header", "divider", "toggle", "dropdown", "input"].includes(
+        type,
+      )
+    ) {
       throw new Error(
         `recorded custom-form field type ${type} is not supported`,
       );
@@ -230,6 +234,9 @@ export function customFormCollection(content: string): CollectionItem[] {
       : [];
     const selected = Math.max(0, Math.floor(Number(field.default) || 0));
     const enabled = field.enabled !== false;
+    const input = typeof field.default === "string" ? field.default : "";
+    const placeholder =
+      typeof field.placeholder === "string" ? field.placeholder : "";
     return {
       "#factory_control_id": type,
       "#collection_index": index,
@@ -238,6 +245,9 @@ export function customFormCollection(content: string): CollectionItem[] {
         typeof field.tooltip === "string" ? field.tooltip : "",
       "#custom_toggle_state": field.default === true,
       "#custom_toggle_enabled": enabled,
+      "#custom_input_text": input,
+      "#custom_placeholder_text": input ? "" : placeholder,
+      "#custom_input_enabled": enabled,
       "#dropdown_option_text": options[selected] ?? options[0] ?? "",
       // Playback has no dropdown expansion event: display its recorded/default
       // selection, leaving the unopened option list uninstantiated.
@@ -321,7 +331,8 @@ export function selectFormButtonStates(
     if (
       node.type !== "button" &&
       node.type !== "toggle" &&
-      node.type !== "dropdown"
+      node.type !== "dropdown" &&
+      node.type !== "edit_box"
     ) {
       return {
         ...node,

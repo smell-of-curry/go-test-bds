@@ -100,12 +100,14 @@ export interface JsonUiRuntime {
  * Fetch-backed {@link UiLoadClient} over the viewer's pack HTTP API.
  *
  * @param assetBaseUrl - Origin (no trailing slash).
+ * @param assets - Reused asset client when the runtime already owns one.
  * @returns load client.
  */
-export function createFetchUiClient(assetBaseUrl: string): UiLoadClient {
-  const base = assetBaseUrl.replace(/\/$/, "");
+export function createFetchUiClient(
+  assetBaseUrl: string,
+  assets = new AssetClient(assetBaseUrl),
+): UiLoadClient {
   // AssetClient already implements getPacks + fetchPackJson + fetchPackText.
-  const assets = new AssetClient(base);
   return {
     getPacks: () => assets.getPacks() as Promise<UiPackInfo[]>,
     fetchPackJson: (packId, path) => assets.fetchPackJson(packId, path),
@@ -121,8 +123,9 @@ export function createFetchUiClient(assetBaseUrl: string): UiLoadClient {
  */
 export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
   const guiScale = opts.guiScale ?? DEFAULT_GUI_SCALE;
-  const client = opts.client ?? createFetchUiClient(opts.assetBaseUrl);
   const assetBase = opts.assetBaseUrl.replace(/\/$/, "");
+  const assetHttp = new AssetClient(assetBase || "http://127.0.0.1");
+  const client = opts.client ?? createFetchUiClient(assetBase, assetHttp);
 
   const host = opts.host ?? document.createElement("div");
   if (!opts.host) {
@@ -144,7 +147,6 @@ export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
   const textureInfoCache = new Map<string, TextureInfo>();
   const textureInfoInflight = new Map<string, Promise<void>>();
   const textureInfoAttempted = new Set<string>();
-  const assetHttp = new AssetClient(assetBase || "http://127.0.0.1");
   // Golden / capture harness polls these before screenshot.
   // pending = in-flight texture-info fetches; requested/epoch bump in paint.
   const pendingWin = window as unknown as {
@@ -166,6 +168,10 @@ export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
     textureUrl(path: string): string {
       const withExt = /\.[a-z]{3,4}$/i.test(path) ? path : `${path}.png`;
       if (!assetBase) return withExt;
+      // Browsers also fetch CSS backgrounds directly, bypassing fetchBytes.
+      // Keep missing chrome transparent without issuing a known 404.
+      if (assetHttp.indexedHas(withExt) === false)
+        return "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
       // Encode each segment (hub `GET /asset/{path...}` + NormalizePath).
       const rel = withExt
         .replace(/^\/+/, "")
@@ -352,6 +358,7 @@ export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
       });
     }
     opts.onExtensions?.(extension);
+    if (assetBase) await assetHttp.getIndex().catch(() => undefined);
     const { files, globals, lang } = await loadUiFileSet(client);
     opts.onLanguage?.(lang);
     // Nineslice / flipbook UV need sync size lookup on first paint.

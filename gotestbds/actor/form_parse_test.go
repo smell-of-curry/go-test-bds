@@ -90,3 +90,40 @@ func TestModalFormRetainsTranslatedButtonLabels(t *testing.T) {
 		t.Fatalf("translated labels must survive for later localization: %q, %q", yes.Text(), no.Text())
 	}
 }
+
+// A translated placeholder must not discard the input or shift its response index.
+func TestCustomFormLocalizedInput(t *testing.T) {
+	const placeholder = `{"rawtext":[{"translate":"ui.search.placeholder"}]}`
+	const input = `{"type":"input","text":{"translate":"ui.search"},"placeholder":` + placeholder + `,"default":"initial"}`
+	for name, fields := range map[string]string{
+		"content":                    `"content":[` + input + `]`,
+		"elements":                   `"elements":[` + input + `]`,
+		"empty content and elements": `"content":[],"elements":[` + input + `]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, err := NewForm([]byte(`{"type":"custom_form","title":"Search",`+fields+`}`), 1, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, ok := f.CustomFormContent()
+			if !ok || len(body.Elements()) != 1 {
+				t.Fatal("expected one search input")
+			}
+			field, ok := body.Elements()[0].(*FormInput)
+			if !ok || field.Placeholder() != placeholder || field.Default() != "initial" {
+				t.Fatalf("unexpected input: %#v", body.Elements()[0])
+			}
+			field.SetValue("o")
+			value, err := body.MarshalJSON()
+			if err != nil || string(value) != `["o"]` {
+				t.Fatalf("response = %s, err = %v", value, err)
+			}
+		})
+	}
+}
+
+func TestCustomFormMalformedFieldCannotDisappear(t *testing.T) {
+	if _, err := NewForm([]byte(`{"type":"custom_form","content":[{"type":"unsupported_field"}]}`), 1, nil); err == nil {
+		t.Fatal("expected a decode error instead of an empty form")
+	}
+}

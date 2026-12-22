@@ -94,7 +94,8 @@ func (c *customForm) UnmarshalJSON(data []byte) error {
 	shape := struct {
 		Content *Content `json:"content"`
 	}{}
-	if err := json.Unmarshal(data, &shape); err == nil && shape.Content != nil {
+	contentErr := json.Unmarshal(data, &shape)
+	if contentErr == nil && shape.Content != nil && len(shape.Content.Elements()) > 0 {
 		c.Content = *shape.Content
 		return nil
 	}
@@ -102,6 +103,11 @@ func (c *customForm) UnmarshalJSON(data []byte) error {
 	elements, err := formElements(data)
 	if err != nil {
 		return err
+	}
+	// Preserve the real decoding error when there is no alternative layout.
+	// Otherwise a bad field becomes an apparently valid zero-element form.
+	if len(elements) == 0 && contentErr != nil {
+		return contentErr
 	}
 	// Buttons are not custom-form elements; Content rejects them outright.
 	kept := make([]json.RawMessage, 0, len(elements))
