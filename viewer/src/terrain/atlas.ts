@@ -22,6 +22,9 @@ export const FALLBACK_TEXTURE = "__missing__";
  */
 export const NEUTRAL_TEXTURE = "__neutral__";
 
+/** Bound image fetch/decode overlap without opening a request for every tile. */
+const ATLAS_LOAD_CONCURRENCY = 8;
+
 export interface PackedTile {
   id: string;
   x: number;
@@ -310,8 +313,9 @@ export async function buildTerrainAtlas(
       (await client.fetchJson("textures/flipbook_textures.json")) ?? [],
     );
 
+  const requested = [...new Set(shortNames)];
   const needed = new Set<string>();
-  for (const n of shortNames) {
+  for (const n of requested) {
     needed.add(n);
     const entry = terrain[n];
     if (entry) {
@@ -340,55 +344,83 @@ export async function buildTerrainAtlas(
     },
   ];
   const loaded = new Set<string>([FALLBACK_TEXTURE, NEUTRAL_TEXTURE]);
+  const flipbooksByTile = new Map<string, FlipbookEntry>();
+  for (const flipbook of flipbooks) {
+    if (!flipbooksByTile.has(flipbook.atlasTile))
+      flipbooksByTile.set(flipbook.atlasTile, flipbook);
+  }
 
-  for (const name of needed) {
-    if (loaded.has(name)) continue;
-    if (!name.includes("#") && textureUsesOverlay(terrain, name)) {
-      const split = await loadSplitOverlay(client, name, terrain);
-      if (split) {
-        images.push({
-          id: name,
-          w: split.base.width,
-          h: split.base.height,
-          bitmap: split.base,
-        });
-        images.push({
-          id: `${name}#overlay`,
-          w: split.over.width,
-          h: split.over.height,
-          bitmap: split.over,
-        });
-        loaded.add(name);
-        loaded.add(`${name}#overlay`);
+  const append = (id: string, bitmap: ImageBitmap): void => {
+    images.push({ id, w: bitmap.width, h: bitmap.height, bitmap });
+    loaded.add(id);
+  };
+  const orderedNames = [...needed];
+  for (
+    let offset = 0;
+    offset < orderedNames.length;
+    offset += ATLAS_LOAD_CONCURRENCY
+  ) {
+    const batch = orderedNames
+      .slice(offset, offset + ATLAS_LOAD_CONCURRENCY)
+      .filter((name) => !loaded.has(name));
+    const results = await Promise.all(
+      batch.map(async (name) => {
+        const split =
+          !name.includes("#") && textureUsesOverlay(terrain, name)
+            ? await loadSplitOverlay(client, name, terrain)
+            : null;
+        const bitmap = split
+          ? null
+          : await loadTileBitmap(client, name, terrain, flipbooksByTile);
+        return { name, split, bitmap };
+      }),
+    );
+
+    // Keep the authored insertion order even when later HTTP/decode work
+    // completes first. An earlier #0 can fill its base alias, so recheck the
+    // loaded set here rather than using asynchronous completion as precedence.
+    for (const { name, split, bitmap } of results) {
+      if (loaded.has(name)) {
+        // Overlay bitmaps are private to this load; ordinary bitmaps may be
+        // shared by AssetClient aliases and must remain open.
+        split?.base.close();
+        split?.over.close();
         continue;
       }
-    }
-    const bitmap = await loadTileBitmap(client, name, terrain, flipbooks);
-    if (!bitmap) continue;
-    images.push({ id: name, w: bitmap.width, h: bitmap.height, bitmap });
-    loaded.add(name);
+      if (split) {
+        append(name, split.base);
+        append(`${name}#overlay`, split.over);
+        continue;
+      }
+      if (!bitmap) continue;
+      append(name, bitmap);
 
-    const hashIdx = name.indexOf("#");
-    if (hashIdx >= 0 && name.endsWith("#0")) {
-      const base = name.slice(0, hashIdx);
-      if (!loaded.has(base)) {
-        images.push({
-          id: base,
-          w: bitmap.width,
-          h: bitmap.height,
-          bitmap,
-        });
-        loaded.add(base);
+      const hashIdx = name.indexOf("#");
+      if (hashIdx >= 0 && name.endsWith("#0")) {
+        const base = name.slice(0, hashIdx);
+        if (!loaded.has(base)) append(base, bitmap);
       }
     }
   }
 
-  for (const n of shortNames) {
-    if (loaded.has(n)) continue;
-    const bitmap = await loadTileBitmap(client, n, terrain, flipbooks);
-    if (!bitmap) continue;
-    images.push({ id: n, w: bitmap.width, h: bitmap.height, bitmap });
-    loaded.add(n);
+  // Retain the existing final short-name pass for missing entries. It must
+  // use the same priority and bounded decode order as the first pass.
+  const remaining = requested.filter((name) => !loaded.has(name));
+  for (
+    let offset = 0;
+    offset < remaining.length;
+    offset += ATLAS_LOAD_CONCURRENCY
+  ) {
+    const batch = remaining.slice(offset, offset + ATLAS_LOAD_CONCURRENCY);
+    const bitmaps = await Promise.all(
+      batch.map((name) =>
+        loadTileBitmap(client, name, terrain, flipbooksByTile),
+      ),
+    );
+    for (const [index, name] of batch.entries()) {
+      const bitmap = bitmaps[index];
+      if (bitmap) append(name, bitmap);
+    }
   }
 
   const packed = packRects(images);
@@ -412,13 +444,13 @@ async function loadTileBitmap(
   client: AssetClient,
   name: string,
   terrain: Record<string, TerrainTextureEntry>,
-  flipbooks: FlipbookEntry[],
+  flipbooksByTile: ReadonlyMap<string, FlipbookEntry>,
 ): Promise<ImageBitmap | null> {
   const hashIdx = name.indexOf("#");
   const base = hashIdx >= 0 ? name.slice(0, hashIdx) : name;
   const varIdx = hashIdx >= 0 ? Number(name.slice(hashIdx + 1)) : 0;
 
-  const fb = flipbooks.find((f) => f.atlasTile === base);
+  const fb = flipbooksByTile.get(base);
   if (fb && hashIdx < 0) return client.fetchImage(fb.flipbookTexture);
 
   const entry = terrain[base];
