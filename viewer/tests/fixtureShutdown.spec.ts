@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { expect, test } from "@playwright/test";
 
 import { closeFixtureHttpServer, createPushableStream } from "./fixtureServer";
+import { startTerrainAssetServer } from "./terrainAssetServer";
 
 test("fixture shutdown closes a reconnected stream and a half-open request", async () => {
   const stream = createPushableStream([{ type: "hello" }]);
@@ -50,5 +51,29 @@ test("fixture shutdown closes a reconnected stream and a half-open request", asy
     if (server.listening) await closeFixtureHttpServer(server);
     await first?.body?.cancel().catch(() => undefined);
     await reconnected?.body?.cancel().catch(() => undefined);
+  }
+});
+
+test("terrain server releases a browser preconnection on shutdown", async () => {
+  const assets = await startTerrainAssetServer();
+  const socket = createConnection({
+    port: Number(new URL(assets.url).port),
+    host: "127.0.0.1",
+  });
+  try {
+    await once(socket, "connect");
+    socket.write("GET /asset/blocks.json HTTP/1.1\r\nHost: localhost\r\n");
+    const closed = new Promise<void>((resolve) => {
+      socket.once("close", () => resolve());
+      socket.on("error", () => undefined);
+    });
+    const response = await fetch(assets.url + "/packs");
+    await response.arrayBuffer();
+    expect(response.ok).toBe(true);
+    await assets.close();
+    await closed;
+    expect(socket.destroyed).toBe(true);
+  } finally {
+    socket.destroy();
   }
 });

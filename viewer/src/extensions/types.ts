@@ -157,6 +157,13 @@ export interface ViewerExtensionModule {
    * below. The engine does not ship a second copy of those quirks.
    */
   replaceBuiltins?: boolean;
+  /**
+   * The binding hooks depend only on display inputs (title lanes, tokens,
+   * form, HUD settings and visible vitals). Opt in only for deterministic
+   * hooks that do not read the actor, clock or external mutable state.
+   * Per-frame overlays and form projection are always independent.
+   */
+  cacheDisplayBindings?: boolean;
   /** Extra HUD screens to keep or mount. Default: survival vitals + title only. */
   hudScreens?: readonly HudScreenMount[];
   /** Namespace/name layout corrections. Default: none. */
@@ -231,6 +238,7 @@ export interface ViewerExtensionApi {
  * Hooks the JSON UI HUD actually calls. Produced by merging loaded modules.
  */
 export interface ViewerHudExtension {
+  cacheDisplayBindings?: boolean;
   replaceBuiltins: boolean;
   formRoutes: ReadonlyArray<{ flag: string; screen: string }>;
   preloadTextures: readonly string[];

@@ -5,6 +5,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { deflateSync } from "node:zlib";
+import { closeFixtureHttpServer } from "./fixtureServer";
 
 export interface TerrainFixturePack {
   /** Pack-relative path → raw bytes. */
@@ -357,10 +358,7 @@ export async function startMultiPackAssetServer(
   if (!addr || typeof addr === "string") throw new Error("no bind address");
   return {
     url: `http://127.0.0.1:${addr.port}`,
-    close: () =>
-      new Promise((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
+    close: () => closeFixtureHttpServer(server),
   };
 }
 

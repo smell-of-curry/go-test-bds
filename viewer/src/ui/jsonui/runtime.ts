@@ -194,7 +194,7 @@ export function createJsonUiRuntime(opts: JsonUiRuntimeOptions): JsonUiRuntime {
           if (!hud || !latestState || pendingWin.__jsonUiTexturesPending !== 0)
             return;
           lastFormKey = "";
-          lastFrameMs = hud.onFrame(latestState);
+          lastFrameMs = hud.onFrame(latestState, true);
           projectForm(latestState);
         });
       }

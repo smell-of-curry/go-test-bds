@@ -66,6 +66,11 @@ export function mergeViewerExtensions(
     Object.assign(titleTokenClearDelayMs, m.titleTokenClearDelayMs);
   }
   return {
+    cacheDisplayBindings: modules.every(
+      (m) =>
+        m.cacheDisplayBindings === true ||
+        (!m.onBind && !m.afterTree && !m.seedGlobals && !m.resolveTitle),
+    ),
     replaceBuiltins: modules.some((m) => m.replaceBuiltins === true),
     formRoutes: modules.flatMap((m) => (m.formRoutes ? [...m.formRoutes] : [])),
     preloadTextures: modules.flatMap((m) =>

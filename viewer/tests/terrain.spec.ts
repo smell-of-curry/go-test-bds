@@ -630,6 +630,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
     } finally {
       await page.close().catch(() => undefined);
       await context.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }
@@ -896,6 +897,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
       );
     } finally {
       await page.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }
@@ -978,6 +980,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
       expect(ok).toBe(true);
     } finally {
       await page.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }
@@ -1160,6 +1163,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
       );
     } finally {
       await page.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }
@@ -1358,6 +1362,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
     } finally {
       await page.close().catch(() => undefined);
       await context.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }
@@ -1554,6 +1559,7 @@ test.describe("terrain atlas + mesher (browser)", () => {
     } finally {
       await page.close().catch(() => undefined);
       await context.close().catch(() => undefined);
+      devServer?.httpServer?.closeAllConnections();
       await devServer?.close();
       await assets.close();
     }

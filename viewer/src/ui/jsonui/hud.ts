@@ -104,9 +104,10 @@ export interface HudRenderer {
    * Bind + layout + paint one frame.
    *
    * @param state - Latest world state.
+   * @param refreshAssets - Repaint after delayed texture metadata arrives.
    * @returns wall-clock ms spent (bind+layout+paint).
    */
-  onFrame(state: WorldState): number;
+  onFrame(state: WorldState, refreshAssets?: boolean): number;
   /** Last measured frame cost in ms. */
   readonly lastFrameMs: number;
 }
@@ -330,6 +331,8 @@ export function createHudRenderer(
   const propStore = new Map<string, PropertyBag>();
   let lastFrameMs = 0;
   let lastPaintKey = "";
+  let lastDisplayKey = "";
+  let lastViewport = "";
 
   // Resolve once; re-bind props each frame.
   const baseRoot = buildHudRoot(resolver, opts.extension?.hudScreens);
@@ -339,7 +342,7 @@ export function createHudRenderer(
     get lastFrameMs() {
       return lastFrameMs;
     },
-    onFrame(state: WorldState): number {
+    onFrame(state: WorldState, refreshAssets = false): number {
       const t0 = performance.now();
       const ext = opts.extension;
       const tokens = Object.fromEntries(state.titleTokens);
@@ -367,6 +370,51 @@ export function createHudRenderer(
           actionBar: state.ui?.actionBar ?? "",
           tokens,
         }) ?? plainTitle;
+      // A single keyframe can be followed by hundreds of chunk and
+      // entity notifications. Avoid walking a large HUD twice for every
+      // network update when none of its display inputs have changed.
+      const viewportKey = [
+        host.clientWidth,
+        host.clientHeight,
+        window.innerWidth,
+        window.innerHeight,
+        opts.viewportCss?.width,
+        opts.viewportCss?.height,
+      ].join(",");
+      const v = state.vitals;
+      const displayKey =
+        !ext || ext.cacheDisplayBindings
+          ? JSON.stringify([
+              viewportKey,
+              title,
+              state.ui?.subtitle,
+              state.ui?.actionBar,
+              tokens,
+              form,
+              opts.clientSettings,
+              v && [
+                v.health,
+                v.maxHealth,
+                v.food,
+                v.air,
+                v.maxAir,
+                v.armor,
+                v.xpLevel,
+                v.xpProgress,
+                v.selectedSlot,
+                v.hotbar,
+              ],
+            ])
+          : "";
+      if (
+        !refreshAssets &&
+        displayKey &&
+        lastDisplayKey === displayKey &&
+        host.childElementCount > 0
+      ) {
+        lastFrameMs = performance.now() - t0;
+        return lastFrameMs;
+      }
       const source = bindingSourceFromState(state, title, {
         seedGlobals: ext?.seedGlobals,
         clientSettings: opts.clientSettings,
@@ -400,11 +448,17 @@ export function createHudRenderer(
 
       // Dirty check: skip layout/paint when bound props + vitals unchanged.
       const paintKey = boundPaintKey(bound, title, state.vitals);
-      if (paintKey === lastPaintKey && host.childElementCount > 0) {
+      if (
+        !refreshAssets &&
+        viewportKey === lastViewport &&
+        paintKey === lastPaintKey &&
+        host.childElementCount > 0
+      ) {
+        lastDisplayKey = displayKey;
         lastFrameMs = performance.now() - t0;
         return lastFrameMs;
       }
-      lastPaintKey = paintKey;
+      lastDisplayKey = "";
 
       // Layout against the visible window when the host CSS box is larger
       // (fixture `#host` is 1280×720 while Playwright often sets 1024×576).
@@ -450,6 +504,9 @@ export function createHudRenderer(
         guiScale,
         state.vitals,
       );
+      lastPaintKey = paintKey;
+      lastDisplayKey = displayKey;
+      lastViewport = viewportKey;
 
       lastFrameMs = performance.now() - t0;
       return lastFrameMs;
@@ -1412,10 +1469,17 @@ function paintHotbar(
       icon.style.cssText = `position:absolute;width:${16 * guiScale}px;height:${16 * guiScale}px;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain;image-rendering:pixelated;pointer-events:none`;
       // Each promise owns its detached slot: a late result cannot overwrite
       // the selected item after inventory changes or a server transfer.
-      void assets.itemIconUrl?.(stack.typeId).then((url) => {
-        if (url) { icon.src = url; slot.appendChild(icon); }
-        else slot.textContent = slot.title;
-      }).catch(() => { slot.textContent = slot.title; });
+      void assets
+        .itemIconUrl?.(stack.typeId)
+        .then((url) => {
+          if (url) {
+            icon.src = url;
+            slot.appendChild(icon);
+          } else slot.textContent = slot.title;
+        })
+        .catch(() => {
+          slot.textContent = slot.title;
+        });
     }
     if (stack && stack.count > 1) {
       const badge = document.createElement("div");
