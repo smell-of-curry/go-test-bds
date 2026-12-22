@@ -64,8 +64,7 @@ func (s *Sign) Object() world.NBTer {
 
 // Lines returns the front and back text lines stored on the sign block.
 //
-// Bedrock packs sign text into FrontText/BackText NBT; the viewer only needs
-// the rendered lines, so this unwraps that without exposing the raw map.
+// Read FrontText/BackText lines without exposing the original NBT map.
 //
 // @returns front and back lines (may be empty slices).
 func (s *Sign) Lines() (front, back []string) {

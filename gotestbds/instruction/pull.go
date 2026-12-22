@@ -3,8 +3,6 @@ package instruction
 import (
 	"encoding/json"
 	"fmt"
-
-	"github.com/smell-of-curry/go-test-bds/gotestbds/viewer"
 )
 
 // Pull stores all instructions.
@@ -144,43 +142,12 @@ func DefaultPull(callbacker Callbacker) *Pull {
 	pull.Register(create[GetBlock]())
 	pull.Register(create[GetNearbyEntities]())
 	pull.Register(create[GetMessages]())
+	pull.Register(create[GetTitle]())
 	pull.Register(create[WaitForForm]())
 	pull.Register(create[WaitForFormReceipt]())
 	pull.Register(create[WaitForMessage]())
 	pull.Register(create[ClickFormButton]())
-	// Viewer bookkeeping is optional in ordinary addon runs. Register the
-	// hubless implementations so marks succeed silently and artifact pulls
-	// return an empty list. An explicit screenshot still reports that no
-	// subscriber is attached, rather than being silently ignored.
-	// RegisterViewer replaces these with hub-backed instructions when enabled.
-	pull.Register(create[ViewerMark]())
-	pull.Register(create[PullArtifacts]())
-	pull.Register(create[Screenshot]())
-	// Hovering is presentation-only: validate and no-op when no viewer exists.
-	pull.Register(create[HoverFormButton]())
 	return pull
-}
-
-// RegisterViewer registers the viewer instructions against hub.
-//
-// Call from Test.RunCtx when a Hub is configured. DefaultPull's signature stays
-// unchanged for external consumers; these actions are optional extras.
-func RegisterViewer(pull *Pull, hub *viewer.Hub) {
-	if pull == nil || hub == nil {
-		return
-	}
-	pull.Register(func() Instruction {
-		return &Screenshot{hub: hub}
-	})
-	pull.Register(func() Instruction {
-		return &ViewerMark{hub: hub}
-	})
-	pull.Register(func() Instruction {
-		return &PullArtifacts{hub: hub}
-	})
-	pull.Register(func() Instruction {
-		return &HoverFormButton{hub: hub}
-	})
 }
 
 // create creates new instance of the Instruction.

@@ -5,7 +5,7 @@ import "sync"
 // entityAnimRingCap is the maximum number of recent AnimateEntity packets retained.
 const entityAnimRingCap = 64
 
-// EntityAnimate is one AnimateEntity observation for the viewer.
+// EntityAnimate records a received AnimateEntity packet.
 type EntityAnimate struct {
 	Animation      string
 	NextState      string

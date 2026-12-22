@@ -5,7 +5,7 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 )
 
-// emoteTarget is an entity that can show an emote in the viewer snapshot.
+// emoteTarget can receive a player emote.
 type emoteTarget interface {
 	SetEmote(id string, startTick uint64)
 }

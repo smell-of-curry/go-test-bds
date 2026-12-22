@@ -11,7 +11,6 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 	"github.com/smell-of-curry/go-test-bds/gotestbds/bot"
 	"github.com/smell-of-curry/go-test-bds/gotestbds/instruction"
-	"github.com/smell-of-curry/go-test-bds/gotestbds/viewer"
 )
 
 // Test allows specifying specific settings for testing on the Minecraft server.
@@ -27,9 +26,6 @@ type Test struct {
 	ItemInteractionTransport actor.ItemInteractionTransport
 	// DefaultInstructionTimeout overrides DefaultInstructionTimeout when non-zero.
 	DefaultInstructionTimeout time.Duration
-	// Viewer is the optional process-wide state-export hub. Nil means the
-	// viewer is disabled — a run must behave identically either way.
-	Viewer *viewer.Hub
 	// Fleet is the optional external-control registry. Nil when control is off.
 	Fleet  *Fleet
 	rejoin bool
@@ -52,12 +48,7 @@ func (t *Test) Run() error {
 
 // sessionOpts tunes drive. The zero value is a normal bot session.
 type sessionOpts struct {
-	// passive skips local physics and outbound movement. Shadow mode sets this
-	// so the actor follows the real client instead of simulating its own walk.
-	passive bool
-	// skipSpawnGrace skips the post-spawn pause normal bots need before BDS
-	// accepts movement. Shadow must read packets immediately or the real
-	// client stalls behind an unread server connection.
+	// In-memory connection fixtures have no server-side spawn delay.
 	skipSpawnGrace bool
 	// ready runs once the bot exists, before the tick loop blocks.
 	ready func(*bot.Bot)
@@ -85,16 +76,6 @@ func (t *Test) runSession(ctx context.Context, reconnecting bool) error {
 	t.rejoin = false
 	t.prepare()
 
-	// Register the stream before dial/spawn. The capture harness starts as soon
-	// as BDS `list` shows the bot, which is before pack ingest finishes —
-	// delaying Register until NewTestingHandler raced the harness into a
-	// /stream 404 (unknown bot) and killed capture for the whole run.
-	botName := t.Dialer.IdentityData.DisplayName
-	if t.Viewer != nil && botName != "" {
-		t.Viewer.Register(botName)
-		defer t.Viewer.Unregister(botName)
-	}
-
 	t.Logger.Debug("dialing", "address", t.RemoteAddress)
 	conn, err := t.dial(ctx, reconnecting)
 	if err != nil {
@@ -111,18 +92,6 @@ func (t *Test) runSession(ctx context.Context, reconnecting bool) error {
 		return err
 	}
 	t.Logger.Debug("spawned", "address", t.RemoteAddress)
-
-	// Ingest the server's resource pack stack into the viewer asset manager.
-	// DownloadResourcePack already gated acceptance; ResourcePacks() holds
-	// what arrived, and the stack order was captured via PacketFunc.
-	if t.Viewer != nil {
-		if mgr := t.Viewer.Assets(); mgr != nil {
-			if err := mgr.IngestServerPacks(conn.ResourcePacks()); err != nil {
-				t.Logger.Error("ingest resource packs", "error", err)
-			}
-		}
-		t.Viewer.WriteRecordingMeta()
-	}
 
 	if err := t.drive(ctx, conn, sessionOpts{}); err != nil {
 		return err
@@ -163,9 +132,6 @@ func (t *Test) prepare() {
 	if t.Instructions == nil {
 		t.Instructions = instruction.DefaultPull(nil)
 	}
-	if t.Viewer != nil {
-		instruction.RegisterViewer(t.Instructions, t.Viewer)
-	}
 	if t.InstructionPrefix == "" {
 		t.InstructionPrefix = DefaultInstructionPrefix
 	}
@@ -175,7 +141,7 @@ func (t *Test) prepare() {
 //
 // @param ctx Cancelled to close the bot.
 // @param conn Spawned server connection. Closed when the tick loop exits.
-// @param opts Passive and spawn-grace knobs. Zero value matches a normal bot.
+// @param opts Hooks for in-memory fixtures. The zero value starts a normal session.
 // @returns nil when the tick loop stops. Rejoin is handled by RunCtx.
 func (t *Test) drive(ctx context.Context, conn bot.Conn, opts sessionOpts) error {
 	transport, err := actor.ParseItemInteractionTransport(string(t.ItemInteractionTransport))
@@ -186,11 +152,6 @@ func (t *Test) drive(ctx context.Context, conn bot.Conn, opts sessionOpts) error
 	b := bot.NewBot(conn, t.Logger.With("src", "bot"))
 	// Validated before constructing the bot; no actions are queued yet.
 	_ = b.SetItemInteractionTransport(transport)
-	if opts.passive {
-		b.SetPassive(true)
-	}
-	// Before the loop: the first tick must already export to the viewer.
-	// Execute would race that tick and drop the opening snapshots.
 	b.SetHandler(NewTestingHandler(b, t))
 	if opts.ready != nil {
 		opts.ready(b)

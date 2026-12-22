@@ -88,9 +88,7 @@ func (f *Form) Title() string {
 
 // ContentText returns the menu/modal body text from the raw form JSON.
 //
-// Menu forms store content only in the payload (not on the typed struct), and
-// the viewer needs that string for the UI snapshot without changing how forms
-// are answered.
+// Menu bodies are only available in the original form payload.
 //
 // @returns the flattened content text, or empty when absent.
 func (f *Form) ContentText() string {

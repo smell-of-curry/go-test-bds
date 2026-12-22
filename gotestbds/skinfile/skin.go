@@ -1,6 +1,4 @@
 // Package skinfile loads a PNG into a login ClientData skin.
-// Decoding happens here, once, for the bot's own login — the viewer does not
-// decode pack images.
 package skinfile
 
 import (

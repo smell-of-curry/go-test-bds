@@ -5,7 +5,7 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 )
 
-// SetTimeHandler tracks world time for the viewer sky.
+// SetTimeHandler tracks the last world time sent by the server.
 type SetTimeHandler struct{}
 
 // Handle applies a SetTime packet.

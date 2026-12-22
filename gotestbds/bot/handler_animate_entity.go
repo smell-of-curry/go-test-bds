@@ -6,12 +6,10 @@ import (
 )
 
 // AnimateEntityHandler records server-triggered entity animations
-// (Script API playAnimation / the /playanimation command) for the viewer.
+// from the Script API or the /playanimation command.
 type AnimateEntityHandler struct{}
 
-// Handle stores one AnimateEntity on the actor ring. The stream emits it
-// on the event lane so a recording replays it on the same tick. An empty
-// animation and controller, or a packet with no runtime ids, is ignored.
+// Handle stores animations with at least one target on the actor's event ring.
 func (*AnimateEntityHandler) Handle(p packet.Packet, _ *Bot, a *actor.Actor) error {
 	pk := p.(*packet.AnimateEntity)
 	if pk.Animation == "" && pk.Controller == "" {

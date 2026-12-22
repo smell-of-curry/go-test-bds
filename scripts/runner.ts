@@ -1,5 +1,5 @@
 import { system } from "@minecraft/server";
-import type { Bot, ScreenshotOptions } from "./bot";
+import type { Bot } from "./bot";
 import { cancelAllInstructions } from "./client";
 import {
   ConsoleReporter,
@@ -13,7 +13,6 @@ import {
   type TestStatus,
 } from "./reporter";
 import { msToTicks } from "./protocol";
-import type { ScreenshotResult, TestArtifact, ViewerMarkParams } from "./types";
 
 /** Handed to every test, hook and suite callback. */
 export interface TestContext {
@@ -45,23 +44,6 @@ export interface TestContext {
    * @param cleanup Undoes something the test created.
    */
   track(cleanup: () => void | Promise<void>): void;
-  /**
-   * Captures a still of what the bot can see, labelled for the report.
-   *
-   * Never throws and never fails a test. Most runs have no viewer attached —
-   * capture is a debugging aid, so a test that asks for a screenshot has to
-   * behave identically whether or not anyone is rendering it.
-   *
-   * @param label Short name for the shot, slugged into the filename.
-   * @param options Timeout overrides (e.g. a longer wait while the viewer is
-   * still downloading and stitching texture packs early in a run) and
-   * `noSettle` for short-lived UI that expires before the settle grace.
-   * @returns Where the still landed, or null when nothing is watching.
-   */
-  screenshot(
-    label: string,
-    options?: ScreenshotOptions,
-  ): Promise<ScreenshotResult | null>;
 }
 
 /** A single test case. */
@@ -198,13 +180,11 @@ export async function runSuites(
         tests.length > 0 && matchesName(suite.name, options.filter?.suites),
     );
 
-  const bot = options.bots[0];
   const startedAtMs = Date.now();
   reporter.onRunStart?.(
     runId,
     selected.map(({ suite }) => suite.name),
   );
-  await emitViewerMark(bot, { phase: "runStart", runId });
 
   const suiteResults: SuiteResult[] = [];
   let stopped = false;
@@ -235,14 +215,6 @@ export async function runSuites(
     suites: suiteResults,
     totals,
   };
-  await emitViewerMark(bot, {
-    phase: "runEnd",
-    runId,
-    status: totals.failed > 0 ? "failed" : "passed",
-    elapsedMs: runResult.durationMs,
-  });
-  // Late video uploads land after testEnd marks; drain whatever remains here.
-  runResult.artifacts = await pullArtifactsSafe(bot);
   reporter.onRunEnd?.(runResult);
   return runResult;
 }
@@ -266,25 +238,8 @@ async function runSuite(
     stopOnFirstFailure: boolean;
   },
 ): Promise<SuiteResult> {
-  const bot = env.bots[0];
   env.reporter.onSuiteStart?.(suite.name);
-  const suiteIssuedAtMs = Date.now();
-  // Segment suite:start is the timelapse authority (same real-time path as
-  // walk/loading). Lifecycle suiteStart stays for overlays / reporters.
-  await emitViewerMark(bot, {
-    phase: "segment",
-    message: "suite:start",
-    runId: env.runId,
-    suite: suite.name,
-    issuedAtMs: suiteIssuedAtMs,
-  });
-  await emitViewerMark(bot, {
-    phase: "suiteStart",
-    runId: env.runId,
-    suite: suite.name,
-    issuedAtMs: suiteIssuedAtMs,
-  });
-  const startedAt = suiteIssuedAtMs;
+  const startedAt = Date.now();
   const results: TestResult[] = [];
 
   const { ctx, cleanups } = createContext(env.runId, env.bots);
@@ -303,12 +258,6 @@ async function runSuite(
     // totals.failed is non-zero. Explicit `skip` stays skipped.
     const error = `suite setup failed: ${setupError}`;
     for (const test of tests) {
-      await emitViewerMark(bot, {
-        phase: "testStart",
-        runId: env.runId,
-        suite: suite.name,
-        test: test.name,
-      });
       const result: TestResult = test.skip
         ? {
             suite: suite.name,
@@ -326,14 +275,12 @@ async function runSuite(
             error,
             logs: [],
           };
-      await finishTest(bot, env.runId, result);
       results.push(result);
       env.reporter.onTestEnd?.(result);
     }
   } else {
     for (const test of tests) {
       const result = await runTest(suite, test, env);
-      await finishTest(bot, env.runId, result);
       results.push(result);
       env.reporter.onTestEnd?.(result);
       if (env.stopOnFirstFailure && result.status === "failed") break;
@@ -369,7 +316,6 @@ async function runSuite(
           : hookError;
       }
       // Re-emit so [GOTESTBDS] testEnd lines match the final status.
-      await finishTest(bot, env.runId, result);
       env.reporter.onTestEnd?.(result);
     }
   }
@@ -384,20 +330,6 @@ async function runSuite(
         ? hookFailures.join("; ")
         : undefined,
   };
-  const suiteEndIssuedAtMs = Date.now();
-  await emitViewerMark(bot, {
-    phase: "segment",
-    message: "suite:end",
-    runId: env.runId,
-    suite: suite.name,
-    issuedAtMs: suiteEndIssuedAtMs,
-  });
-  await emitViewerMark(bot, {
-    phase: "suiteEnd",
-    runId: env.runId,
-    suite: suite.name,
-    issuedAtMs: suiteEndIssuedAtMs,
-  });
   env.reporter.onSuiteEnd?.(suiteResult);
   return suiteResult;
 }
@@ -421,13 +353,6 @@ async function runTest(
     name: test.name,
     logs,
   };
-
-  await emitViewerMark(env.bots[0], {
-    phase: "testStart",
-    runId: env.runId,
-    suite: suite.name,
-    test: test.name,
-  });
 
   if (test.skip) {
     return {
@@ -530,19 +455,6 @@ function createContext(
     track(cleanup: () => void | Promise<void>) {
       cleanups.push(cleanup);
     },
-    async screenshot(
-      label: string,
-      options?: ScreenshotOptions,
-    ): Promise<ScreenshotResult | null> {
-      try {
-        return await bots[0].screenshot(label, options);
-      } catch (error) {
-        // Worth a breadcrumb but not a failure: the usual cause is simply that
-        // no viewer is attached, which is the normal way this suite runs.
-        logs.push(`screenshot "${label}" unavailable: ${describeError(error)}`);
-        return null;
-      }
-    },
   };
   return { ctx, logs, cleanups };
 }
@@ -618,65 +530,6 @@ function describeError(error: unknown): string {
     return error.stack ? `${error.message}\n${error.stack}` : error.message;
   }
   return String(error);
-}
-
-/**
- * Emits a viewerMark; failures are swallowed so marks never fail a test.
- *
- * @param bot Bot that owns the viewer stream.
- * @param mark Mark fields to broadcast.
- */
-async function emitViewerMark(bot: Bot, mark: ViewerMarkParams): Promise<void> {
-  try {
-    await bot.viewerMark({
-      ...mark,
-      issuedAtMs: mark.issuedAtMs ?? Date.now(),
-    });
-  } catch {
-    // No viewer, unregistered instruction, or harness blip — ignore.
-  }
-}
-
-/**
- * Drains artefacts without failing the run when the viewer is absent.
- *
- * @param bot Bot that owns the artefact store.
- * @returns Artefacts since the last pull, or an empty list.
- */
-async function pullArtifactsSafe(bot: Bot): Promise<TestArtifact[]> {
-  try {
-    return await bot.pullArtifacts();
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Emits testEnd mark then opportunistically pulls artefacts (no wait).
- *
- * The harness uploads video asynchronously after testEnd, so this pull usually
- * returns only stills that already landed; late videos arrive at runEnd.
- *
- * @param bot Bot that owns the viewer stream.
- * @param runId Current run id.
- * @param result Settled test result to annotate.
- */
-async function finishTest(
-  bot: Bot,
-  runId: string,
-  result: TestResult,
-): Promise<void> {
-  await emitViewerMark(bot, {
-    phase: "testEnd",
-    runId,
-    suite: result.suite,
-    test: result.name,
-    status: result.status,
-    message: result.error ?? result.skipReason,
-    elapsedMs: result.durationMs,
-  });
-  const artifacts = await pullArtifactsSafe(bot);
-  if (artifacts.length > 0) result.artifacts = artifacts;
 }
 
 /**

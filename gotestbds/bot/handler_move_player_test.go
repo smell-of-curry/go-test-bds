@@ -172,8 +172,7 @@ func TestNetworkChunkPublisherUpdateRadiusIsInChunks(t *testing.T) {
 	}
 }
 
-// Other players arrive at eye height on every position packet; the viewer
-// draws them from Position(), so storing the wire value floats them 1.62 up.
+// Position() must report feet coordinates even though the packet gives eye height.
 func TestOtherPlayerPositionIsFeet(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	conn := &recordingConn{stubConn: stubConn{game: minecraft.GameData{

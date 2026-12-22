@@ -51,11 +51,8 @@ const tickStallTimeout = 3 * time.Second
 // watchStalls reports when the tick loop stops ticking altogether, with the
 // stack of every goroutine at that moment.
 //
-// A loop that ticks slowly reports itself; a loop that stops cannot — the report
-// runs inside it. Everything downstream then freezes with no explanation: the
-// world stops updating, the viewer's tick sticks, marks stop arriving, and the
-// only symptom is a recording where nothing changes. The stack says which call
-// is blocking instead of leaving it to be guessed at.
+// Regular health reporting runs inside the tick loop. This independent watchdog
+// identifies the blocking call when that reporting stops.
 //
 // @param log Where to report; nil disables the watchdog.
 // @param done Closed when the loop exits.

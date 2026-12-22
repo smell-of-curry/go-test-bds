@@ -5,7 +5,7 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 )
 
-// SetTitleHandler tracks title / subtitle / action-bar text for the viewer HUD.
+// SetTitleHandler tracks title, subtitle and action-bar packets.
 type SetTitleHandler struct{}
 
 // Handle applies one SetTitle packet to the actor's screen-title state.

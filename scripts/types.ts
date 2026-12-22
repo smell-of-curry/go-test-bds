@@ -40,7 +40,7 @@ export interface BotState {
    * Set from the server's `SetActorLink`.
    */
   vehicleUniqueId?: number;
-  /** Client tick the state was read at; the same clock viewer frames carry. */
+  /** Client tick at which the state was read. */
   tick?: number;
 }
 
@@ -190,29 +190,18 @@ export interface ClickedFormButton {
   text: string;
 }
 
-/** Result of the `screenshot` instruction. */
-export interface ScreenshotResult {
-  path: string;
-  width: number;
-  height: number;
-  bytes: number;
+/** Last raw SetTitle values at the time of observation. */
+export interface BotTitle {
+  title: string;
+  subtitle: string;
+  actionBar: string;
+  fadeInTicks: number;
+  stayTicks: number;
+  fadeOutTicks: number;
+  /** Increases on each SetTitle action. Resets on a new connection. */
+  sequence: number;
+  /** Local bot tick at observation. */
   tick: number;
-}
-
-/** Parameters for the `viewerMark` instruction (on-wire `mark` fields). */
-export interface ViewerMarkParams {
-  phase: string;
-  runId?: string;
-  suite?: string;
-  test?: string;
-  status?: string;
-  message?: string;
-  elapsedMs?: number;
-  /**
-   * Emitter wall clock (`Date.now()`). Capture harnesses prefer this over SSE
-   * receipt time when stamping suite bounds for the timelapse cutter.
-   */
-  issuedAtMs?: number;
 }
 
 /**
@@ -230,9 +219,4 @@ export interface TestArtifact {
   label?: string;
   suite?: string;
   test?: string;
-}
-
-/** Result of the `pullArtifacts` instruction. */
-export interface PullArtifactsResult {
-  artifacts: TestArtifact[];
 }

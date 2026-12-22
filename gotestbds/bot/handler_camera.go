@@ -15,7 +15,7 @@ func (*CameraPresetsHandler) Handle(p packet.Packet, _ *Bot, a *actor.Actor) err
 	return nil
 }
 
-// CameraInstructionHandler applies server camera overrides for the viewer.
+// CameraInstructionHandler applies server camera overrides.
 type CameraInstructionHandler struct{}
 
 // Handle applies a CameraInstruction packet.

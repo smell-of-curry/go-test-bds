@@ -21,8 +21,7 @@ const chunkHealthWindow = 2 * time.Second
 // ask for, then the SubChunk responses. Every step in between can fail quietly —
 // a request that is never answered, an answer whose result is not a payload, a
 // column pruned by the wrong load centre — and the bot carries on reporting a
-// position in a world it has no blocks for. Assertions then read air, and the
-// viewer renders nothing, with nothing anywhere saying why.
+// position in a world it has no blocks for. Assertions can then read air.
 type chunkHealth struct {
 	windowStart time.Time
 	results     map[byte]int

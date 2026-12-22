@@ -7,7 +7,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
-// CameraOverride is the minimal server-driven camera state exported to the viewer.
+// CameraOverride describes the server's latest camera instruction.
 // Absent / inactive means the client uses its default follow / first-person camera.
 type CameraOverride struct {
 	Preset         string

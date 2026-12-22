@@ -16,7 +16,7 @@ type ItemDef struct {
 
 // DecodeItemEntry projects a protocol.ItemEntry.
 //
-// RuntimeID is intentionally dropped — identity on the viewer wire is the name.
+// Items use stable names rather than connection-specific runtime IDs.
 //
 // @param e Item registry entry.
 // @returns the decoded definition.

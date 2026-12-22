@@ -5,8 +5,7 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/wire"
 )
 
-// WireRegistries returns the join-sequence registries, or nil when the viewer
-// path has never enabled them. Nil means "pay nothing" — packet handlers no-op.
+// WireRegistries returns nil until EnsureWireRegistries initializes the registries.
 func (a *Actor) WireRegistries() *wire.Registries {
 	return a.wireReg
 }
@@ -14,9 +13,6 @@ func (a *Actor) WireRegistries() *wire.Registries {
 // EnsureWireRegistries decodes GameData custom blocks, component items and
 // PropertyData into a Registries once. Safe to call repeatedly; subsequent
 // calls are no-ops. Must run on the bot goroutine.
-//
-// Call only when a viewer is attached — decoding the full ItemRegistry into
-// filtered maps is join-once work we skip for headless runs.
 func (a *Actor) EnsureWireRegistries() *wire.Registries {
 	if a.wireReg != nil {
 		return a.wireReg

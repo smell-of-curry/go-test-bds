@@ -48,12 +48,8 @@ type rawText struct {
 
 // flattenText renders a JSON UI text value as a readable string.
 //
-// Any translate part is kept as raw JSON: the viewer's pack lang table
-// (`flattenRawtext` / `resolveLangLines`) resolves keys the way a real client
-// does. Flattening argless translates to the bare key at decode time left
-// battle move labels as `showdown.moves.growl.name` (run 42) because §l-glued
-// keys are no longer whole-line bare keys for resolveLangLines. Keeping the
-// envelope also preserves `with` args ("Accuracy: %s%").
+// Preserve translated raw JSON so callers can assert the original translation keys
+// and arguments even when adjacent parts contain formatting codes.
 //
 // @param data The raw JSON value.
 // @returns the flattened text, or the raw JSON when the shape is unrecognised
@@ -81,7 +77,7 @@ func flattenText(data []byte) string {
 
 // hasTranslate reports whether any part of the tree is a translate key.
 //
-// @returns true when the envelope must be kept for viewer-side lang resolve.
+// @returns true when the envelope contains a translation.
 func (r rawText) hasTranslate() bool {
 	if r.Translate != nil {
 		return true

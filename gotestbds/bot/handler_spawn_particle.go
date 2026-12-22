@@ -5,7 +5,7 @@ import (
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
 )
 
-// SpawnParticleEffectHandler records custom particle spawns for the viewer.
+// SpawnParticleEffectHandler records custom particle spawn packets.
 type SpawnParticleEffectHandler struct{}
 
 // Handle stores one SpawnParticleEffect on the actor ring.

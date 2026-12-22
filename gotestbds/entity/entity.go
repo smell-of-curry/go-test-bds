@@ -35,7 +35,7 @@ type Ent struct {
 	emoteSet  bool
 
 	// vehicle is the ridden entity's unique id. 0 means not riding.
-	// Set from SetActorLink so a recording bot can draw other players mounted.
+	// SetActorLink associates a passenger with its current vehicle.
 	vehicle int64
 }
 

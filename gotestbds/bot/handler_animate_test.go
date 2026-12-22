@@ -34,9 +34,7 @@ func (e *swingEnt) UniqueID() int64                           { return int64(e.r
 func (e *swingEnt) Move(mgl64.Vec3, cube.Rotation)            {}
 func (e *swingEnt) Type() string                              { return "minecraft:player" }
 
-// TestAnimateSwingArmBumpsEntitySwingCounter covers the viewer's arm-swing
-// source: an Animate swing on a tracked entity increments its counter, other
-// actions and unknown entities leave everything untouched.
+// Only a swing on a tracked entity should increment its swing counter.
 func TestAnimateSwingArmBumpsEntitySwingCounter(t *testing.T) {
 	a := actor.Config{
 		Conn: stubConn{game: minecraft.GameData{

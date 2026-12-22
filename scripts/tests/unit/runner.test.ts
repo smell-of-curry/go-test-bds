@@ -21,11 +21,6 @@ describe("runner", () => {
     resetFakeSystem();
     cancelAllInstructions("test reset");
     bot = new Bot(createFakePlayer("RunnerBot") as unknown as Player);
-    // Unit tests have no bot reply channel. viewerMark / pullArtifacts go
-    // through runAction and would hang forever waiting on fake ticks that
-    // only the timeout-driving tests advance.
-    bot.viewerMark = async () => {};
-    bot.pullArtifacts = async () => [];
   });
 
   afterEach(() => {

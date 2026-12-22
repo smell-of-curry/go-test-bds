@@ -9,7 +9,7 @@ import (
 // particleRingCap is the maximum number of recent particle spawns retained.
 const particleRingCap = 64
 
-// ParticleSpawn is one SpawnParticleEffect observation for the viewer.
+// ParticleSpawn records a received SpawnParticleEffect packet.
 type ParticleSpawn struct {
 	Name           string
 	Position       mgl32.Vec3

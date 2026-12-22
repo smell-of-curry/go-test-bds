@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-// BossBar is server-owned HUD state, retained for late viewer attachments.
+// BossBar holds the latest server-supplied boss HUD state.
 type BossBar struct {
 	ID      int64   `json:"id"`
 	Title   string  `json:"title"`

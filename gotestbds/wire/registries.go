@@ -6,10 +6,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
-// Registries holds join-sequence definitions projected for the viewer.
-//
-// Safe use: write and read only on the bot goroutine. Snapshot into JSON there;
-// the resulting bytes are immutable and may cross to HTTP writers freely.
+// Registries holds join definitions. Access only on the bot goroutine.
 type Registries struct {
 	Blocks map[string]BlockDef
 	Items  map[string]ItemDef

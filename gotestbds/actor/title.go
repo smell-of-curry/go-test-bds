@@ -22,9 +22,7 @@ type ScreenTitle struct {
 	Seq uint64
 }
 
-// titleWriteRingCap bounds retained title-channel writes for the viewer's
-// title-token lane. Generous: a HUD feeder can write a handful of tokens per
-// tick and the stream drains every tick it runs.
+// titleWriteRingCap limits how many individual SetTitle writes can be read back.
 const titleWriteRingCap = 256
 
 type titleState struct {

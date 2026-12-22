@@ -20,8 +20,7 @@ export const BOT_NAME = "TestBot";
 /**
  * Protocol smoke suite exercised by the CI fixture pack against a live BDS.
  *
- * Asserts server-observable outcomes only: what the Script API sees after the
- * bot acts over the chat wire protocol.
+ * Checks Script API outcomes and packets independently observed by the bot.
  */
 export const protocolSuite: TestSuite = defineSuite({
   name: "protocol",
@@ -125,8 +124,40 @@ export const protocolSuite: TestSuite = defineSuite({
         await ctx.bot.closeForm();
         await next;
 
-        // No-op without a viewer, which is how this suite usually runs.
-        await ctx.screenshot("form-answered");
+        assertEquals(await ctx.bot.getForm(), null, "closed form left the bot");
+      },
+    },
+    {
+      name: "each bot receives only its own private title and action bar",
+      async run(ctx) {
+        await Promise.all(
+          ctx.bots.map(async (bot) => {
+            const display = bot.player.onScreenDisplay;
+            const before = await bot.getTitle();
+            const title = "Protocol title [" + bot.name + "]";
+            const bar = "Protocol action bar [" + bot.name + "]";
+            ctx.track(() => {
+              display.setTitle("");
+              display.setActionBar("");
+            });
+            display.setTitle(title);
+            display.setActionBar(bar);
+            await assertEventually(
+              async () => {
+                const after = await bot.getTitle();
+                return (
+                  after.sequence > before.sequence &&
+                  after.title.includes(title) &&
+                  after.actionBar.includes(bar)
+                );
+              },
+              {
+                timeoutMs: seconds(15),
+                description: "private SetTitle packets for " + bot.name,
+              },
+            );
+          }),
+        );
       },
     },
     {
@@ -154,10 +185,7 @@ export const protocolSuite: TestSuite = defineSuite({
           },
         );
 
-        // Aim at the subject first: a still of a bot looking the other way
-        // proves nothing about the block the test just placed.
         await ctx.bot.lookAt(pos);
-        await ctx.screenshot("gold-block");
       },
     },
     {

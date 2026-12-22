@@ -12,7 +12,7 @@ import (
 
 // navDetailWait bounds how long we wait for the tick loop to hand back
 // NavFailureDetail after a failed navigate. An unbounded Execute await hung
-// showcase legs when the tick loop was saturated (viewer + dense world).
+// long routes when dense terrain saturated the tick loop.
 const navDetailWait = 5 * time.Second
 
 // NavigateToBlock navigates the Actor to a target block position.

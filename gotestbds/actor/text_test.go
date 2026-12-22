@@ -22,8 +22,7 @@ func TestTextAcceptsEveryShapeAServerSends(t *testing.T) {
 			want: "Choose a starter",
 		},
 		{
-			// Keep envelopes with translate so viewer lang can resolve
-			// (battle move names were stuck as showdown.moves.*.name).
+			// Translation keys and argument boundaries must survive decoding.
 			name: "translation key keeps JSON",
 			json: `{"rawtext":[{"translate":"forms.starter.title"}]}`,
 			want: `{"rawtext":[{"translate":"forms.starter.title"}]}`,

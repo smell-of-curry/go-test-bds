@@ -33,5 +33,5 @@
     "tsBuildInfoFile": "./.tsbuildinfo"
   },
   "include": ["scripts/**/*.ts", ".husky/scripts/*.ts"],
-  "exclude": ["viewer", "node_modules"]
+  "exclude": ["node_modules"]
 }

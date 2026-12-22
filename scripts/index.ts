@@ -6,7 +6,7 @@
  * Script API directly. See README.md for the wire protocol.
  */
 
-export { Bot, type ScreenshotOptions } from "./bot";
+export { Bot } from "./bot";
 export {
   cancelAllInstructions,
   DEFAULT_ACTION_TIMEOUT_MS,
@@ -78,6 +78,7 @@ export type {
   BotInventory,
   BotItemStack,
   BotState,
+  BotTitle,
   ClickedFormButton,
   Face,
   FormButtonContent,
@@ -91,14 +92,11 @@ export type {
   NearbyEntity,
   OpenForm,
   Pos,
-  PullArtifactsResult,
   ReceivedMessage,
   ReceivedMessages,
   Rotation,
-  ScreenshotResult,
   TestArtifact,
   Vec3,
-  ViewerMarkParams,
 } from "./types";
 export type {
   InstructionAction,

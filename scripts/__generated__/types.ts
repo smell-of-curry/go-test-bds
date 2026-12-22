@@ -122,6 +122,9 @@ export interface GetState {
   chunkRadius: number;
 }
 
+/** GetTitle observes the last SetTitle state received on this connection. Durations are packet fields. The client may have finished displaying the text. */
+export interface GetTitle {}
+
 /** HoldInput holds stick and buttons for Ticks actor ticks (20 Hz). While riding, the ticks steer the vehicle instead of walking the player. */
 export interface HoldInput {
   forward: boolean;
@@ -131,12 +134,6 @@ export interface HoldInput {
   jump: boolean;
   sneak: boolean;
   ticks: number;
-}
-
-/** HoverFormButton visually hovers one open-form button in the attached viewer, then waits Ms milliseconds so a recording shows the choice settling before it is clicked. Hovering is presentation only: with no viewer attached the instruction validates the form and returns immediately (no wait, no error), so suites that run headless pay nothing for it. */
-export interface HoverFormButton {
-  index: number;
-  ms: number;
 }
 
 /** Interact uses the item currently held by the Actor. */
@@ -213,9 +210,6 @@ export interface PlaceBlock {
   pos: Pos;
 }
 
-/** PullArtifacts drains artefacts written since the last pull. */
-export interface PullArtifacts {}
-
 /** Rejoin triggers the handler's Rejoin() after a configurable delay. */
 export interface Rejoin {
   /** Delay is a delay in seconds before re-run. */
@@ -233,14 +227,6 @@ export interface Rotate {
 /** RunCommand runs a server command as the Actor. */
 export interface RunCommand {
   command: string;
-}
-
-/** Screenshot asks the attached capture harness for a still of the bot's view. */
-export interface Screenshot {
-  label: string;
-  timeoutMs: number;
-  /** NoSettle skips the harness's mesh-settle grace so the still fires the moment the target tick renders — for short-lived UI like title cards. */
-  noSettle: boolean;
 }
 
 /** SetHeldSlot sets the currently held hotbar slot. */
@@ -262,7 +248,7 @@ export interface StopNavigating {}
 /** StopUsingItem releases the currently used item. */
 export interface StopUsingItem {}
 
-/** SwingArm swings this bot's arm. The server relays the swing to nearby players, so other bots and the viewer see it; nothing is hit or used. */
+/** SwingArm swings this bot's arm. The server relays the swing to nearby players. Nothing is hit or used. */
 export interface SwingArm {}
 
 /** ToggleCrafterSlot toggles crafter slot. */
@@ -270,18 +256,6 @@ export interface ToggleCrafterSlot {
   slot: number;
   pos: Pos;
   disabled: boolean;
-}
-
-/** ViewerMark broadcasts a run-lifecycle mark to every bot stream. With no viewer configured this succeeds and does nothing — marks must never fail a test. */
-export interface ViewerMark {
-  phase: string;
-  runId: string;
-  suite: string;
-  test: string;
-  status: string;
-  message: string;
-  elapsedMs: number;
-  issuedAtMs: number;
 }
 
 /** WaitForForm blocks until a form is open, then returns the same shape as getForm. */
@@ -323,8 +297,8 @@ export type InstructionAction =
   | "getMessages"
   | "getNearbyEntities"
   | "getState"
+  | "getTitle"
   | "holdInput"
-  | "hoverFormButton"
   | "interact"
   | "interactWithBlock"
   | "interactWithEntity"
@@ -338,12 +312,10 @@ export type InstructionAction =
   | "moveRawInput"
   | "navigateToBlock"
   | "placeBlock"
-  | "pullArtifacts"
   | "rejoin"
   | "respawn"
   | "rotate"
   | "runCommand"
-  | "screenshot"
   | "setHeldSlot"
   | "setSneaking"
   | "stopBreakingBlock"
@@ -351,7 +323,6 @@ export type InstructionAction =
   | "stopUsingItem"
   | "swingArm"
   | "toggleCrafterSlot"
-  | "viewerMark"
   | "waitForForm"
   | "waitForFormReceipt"
   | "waitForMessage";
@@ -377,8 +348,8 @@ export interface InstructionParametersByAction {
   getMessages: GetMessages;
   getNearbyEntities: GetNearbyEntities;
   getState: GetState;
+  getTitle: GetTitle;
   holdInput: HoldInput;
-  hoverFormButton: HoverFormButton;
   interact: Interact;
   interactWithBlock: InteractWithBlock;
   interactWithEntity: InteractWithEntity;
@@ -392,12 +363,10 @@ export interface InstructionParametersByAction {
   moveRawInput: MoveRawInput;
   navigateToBlock: NavigateToBlock;
   placeBlock: PlaceBlock;
-  pullArtifacts: PullArtifacts;
   rejoin: Rejoin;
   respawn: Respawn;
   rotate: Rotate;
   runCommand: RunCommand;
-  screenshot: Screenshot;
   setHeldSlot: SetHeldSlot;
   setSneaking: SetSneaking;
   stopBreakingBlock: StopBreakingBlock;
@@ -405,7 +374,6 @@ export interface InstructionParametersByAction {
   stopUsingItem: StopUsingItem;
   swingArm: SwingArm;
   toggleCrafterSlot: ToggleCrafterSlot;
-  viewerMark: ViewerMark;
   waitForForm: WaitForForm;
   waitForFormReceipt: WaitForFormReceipt;
   waitForMessage: WaitForMessage;
@@ -432,8 +400,8 @@ export type InstructionPayload =
   | { action: "getMessages"; parameters: GetMessages }
   | { action: "getNearbyEntities"; parameters: GetNearbyEntities }
   | { action: "getState"; parameters: GetState }
+  | { action: "getTitle"; parameters: GetTitle }
   | { action: "holdInput"; parameters: HoldInput }
-  | { action: "hoverFormButton"; parameters: HoverFormButton }
   | { action: "interact"; parameters: Interact }
   | { action: "interactWithBlock"; parameters: InteractWithBlock }
   | { action: "interactWithEntity"; parameters: InteractWithEntity }
@@ -447,12 +415,10 @@ export type InstructionPayload =
   | { action: "moveRawInput"; parameters: MoveRawInput }
   | { action: "navigateToBlock"; parameters: NavigateToBlock }
   | { action: "placeBlock"; parameters: PlaceBlock }
-  | { action: "pullArtifacts"; parameters: PullArtifacts }
   | { action: "rejoin"; parameters: Rejoin }
   | { action: "respawn"; parameters: Respawn }
   | { action: "rotate"; parameters: Rotate }
   | { action: "runCommand"; parameters: RunCommand }
-  | { action: "screenshot"; parameters: Screenshot }
   | { action: "setHeldSlot"; parameters: SetHeldSlot }
   | { action: "setSneaking"; parameters: SetSneaking }
   | { action: "stopBreakingBlock"; parameters: StopBreakingBlock }
@@ -460,7 +426,6 @@ export type InstructionPayload =
   | { action: "stopUsingItem"; parameters: StopUsingItem }
   | { action: "swingArm"; parameters: SwingArm }
   | { action: "toggleCrafterSlot"; parameters: ToggleCrafterSlot }
-  | { action: "viewerMark"; parameters: ViewerMark }
   | { action: "waitForForm"; parameters: WaitForForm }
   | { action: "waitForFormReceipt"; parameters: WaitForFormReceipt }
   | { action: "waitForMessage"; parameters: WaitForMessage };
