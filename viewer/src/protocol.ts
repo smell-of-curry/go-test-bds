@@ -202,7 +202,13 @@ export interface CameraWire {
 }
 
 export interface UI {
-  bossBars?: { id: number; title: string; health: number; colour: number; overlay: number }[];
+  bossBars?: {
+    id: number;
+    title: string;
+    health: number;
+    colour: number;
+    overlay: number;
+  }[];
   form?: {
     type: string;
     title: string;
@@ -305,6 +311,8 @@ export interface RegistryBlock {
   name: string;
   molangVersion?: number;
   properties?: RegistryProp[];
+  stateFields?: string[];
+  stateTraits?: string[];
   components: RegistryComponents;
   permutations?: RegistryPerm[];
 }

@@ -807,14 +807,12 @@ func (e *encoder) blockFromRID(w *gw.World, networkRID uint32) Block {
 	if b, ok := e.blockCache[networkRID]; ok {
 		return b
 	}
-	local := w.DecodeNetworkRuntimeID(networkRID)
-	bl, ok := dfworld.BlockByRuntimeID(local)
+	name, states, ok := w.ResolveNetworkBlockState(networkRID)
 	if !ok {
 		b := Block{Name: "", States: map[string]any{}, RID: networkRID}
 		e.blockCache[networkRID] = b
 		return b
 	}
-	name, states := bl.EncodeBlock()
 	if states == nil {
 		states = map[string]any{}
 	}
@@ -1408,6 +1406,8 @@ func encodeRegistryBlock(def wire.BlockDef) RegistryBlock {
 	rb := RegistryBlock{
 		Name:          def.Name,
 		MolangVersion: def.MolangVersion,
+		StateFields:   def.StateFields,
+		StateTraits:   def.StateTraits,
 		Components:    encodeRegistryComponents(def.Components),
 	}
 	for _, p := range def.Properties {

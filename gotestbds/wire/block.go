@@ -15,6 +15,8 @@ type BlockDef struct {
 	Name          string
 	MolangVersion int32
 	Properties    []BlockProperty
+	StateFields   []string // top-level state-related keys in the received definition
+	StateTraits   []string // standard trait state names explicitly referenced on the wire
 	Components    BlockComponents
 	Permutations  []BlockPermutation
 }
@@ -85,20 +87,11 @@ func DecodeBlockEntry(e protocol.BlockEntry) BlockDef {
 	if v, ok := mapInt32(e.Properties, "molangVersion"); ok {
 		def.MolangVersion = v
 	}
-	if props, ok := mapSlice(e.Properties, "properties"); ok {
-		for _, p := range props {
-			pm, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			name, _ := mapString(pm, "name")
-			var enum []any
-			if raw, ok := mapSlice(pm, "enum"); ok {
-				enum = raw
-			}
-			def.Properties = append(def.Properties, BlockProperty{Name: name, Enum: enum})
-		}
+	properties, valid, fields, traits := decodeBlockStateProperties(e.Properties)
+	if valid {
+		def.Properties = properties
 	}
+	def.StateFields, def.StateTraits = fields, traits
 	if comps, ok := asMap(e.Properties["components"]); ok {
 		def.Components = decodeComponents(comps)
 	}

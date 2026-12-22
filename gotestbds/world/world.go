@@ -11,6 +11,8 @@ import (
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/chunk"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/smell-of-curry/go-test-bds/gotestbds/wire"
 )
 
 // blockRegistry is the registry block IDs are resolved against. It is the same
@@ -32,6 +34,10 @@ type World struct {
 
 	// hashedIDs mirrors the server's UseBlockNetworkIDHashes game data flag.
 	hashedIDs bool
+	// Custom permutation definitions are retained per connection and decoded
+	// on the first block observation; ordinary physics remains vanilla/solid.
+	customDefinitions []protocol.BlockEntry
+	customStates      *wire.BlockStateRegistry
 }
 
 // NewWorld creates a world holding the blocks and entities a bot knows about.
@@ -325,6 +331,60 @@ func (w *World) DecodeNetworkRuntimeID(rid uint32) uint32 {
 	return w.decodeRuntimeID(rid)
 }
 
+// SetCustomBlockDefinitions stores the StartGame custom palette for this world.
+// It must be called on the bot goroutine before block observations begin.
+func (w *World) SetCustomBlockDefinitions(entries []protocol.BlockEntry) {
+	w.customDefinitions = entries
+	w.customStates = nil
+}
+
+// UsesHashedRuntimeIDs reports the actual StartGame network ID mode.
+func (w *World) UsesHashedRuntimeIDs() bool { return w.hashedIDs }
+
+// CustomStateCount reports the number of unique custom permutation hashes
+// reconstructed from the connection's received definitions.
+func (w *World) CustomStateCount() int {
+	return w.customStates.Count()
+}
+
+// ResolveNetworkBlockState names a raw palette entry from the received
+// definitions. A non-hashed custom runtime ID cannot be derived from the
+// hashed state table and remains unknown. It does not change physics models.
+func (w *World) ResolveNetworkBlockState(rid uint32) (string, map[string]any, bool) {
+	var local uint32
+	var vanilla bool
+	if w.hashedIDs {
+		if w.customStates == nil && len(w.customDefinitions) != 0 {
+			w.customStates = wire.NewBlockStateRegistry(w.customDefinitions)
+		}
+		custom, known, ambiguous := w.customStates.Lookup(rid)
+		local, vanilla = blockRegistry.HashToRuntimeID(rid)
+		if ambiguous || (known && vanilla) {
+			return "", nil, false
+		}
+		if known {
+			return custom.Name, custom.Properties, true
+		}
+		if !vanilla {
+			// Empty chunk layers are initialized with the local air runtime ID.
+			// Bot-owned writes use hashes; arbitrary unknown low hashes are not
+			// silently interpreted as local vanilla runtime IDs.
+			if rid != blockRegistry.AirRuntimeID() {
+				return "", nil, false
+			}
+			local = rid
+		}
+	} else {
+		local = rid
+	}
+	block, ok := world.BlockByRuntimeID(local)
+	if !ok {
+		return "", nil, false
+	}
+	name, states := block.EncodeBlock()
+	return name, states, true
+}
+
 // Columns returns every column in the current dimension, including ones whose
 // blocks have not yet arrived (requested / partial). The viewer needs State,
 // which Chunks() alone does not expose.
@@ -380,6 +440,11 @@ func (w *World) SetBlockOnTheLayer(pos cube.Pos, b world.Block, layer uint32) {
 		c.BlockEntities[pos] = b
 	}
 
+	if w.hashedIDs {
+		if hash, ok := blockRegistry.RuntimeIDToHash(rid); ok {
+			rid = hash
+		}
+	}
 	c.SetBlock(x, y, z, uint8(layer), rid)
 }
 

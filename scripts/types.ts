@@ -115,6 +115,12 @@ export interface OpenForm {
 export interface BlockAtPosition {
   name: string;
   properties: { [key: string]: unknown };
+  /** Raw palette ID returned only for an unresolved client block. */
+  networkRuntimeId?: number;
+  /** Server's StartGame block-ID hash mode, for unresolved client blocks. */
+  hashedRuntimeIds?: boolean;
+  /** Count of unique hashed permutations derived from received custom definitions. */
+  customStateCount?: number;
 }
 
 /** One entity the bot can see. */
