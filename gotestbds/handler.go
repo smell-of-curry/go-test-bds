@@ -182,15 +182,9 @@ func MarshalStatusEnvelope(id, status, message string, data any) ([]byte, error)
 	})
 }
 
-// statusFragmentInterval spaces out the fragments of a chunked status
-// envelope. BDS drops chat that arrives faster than a real client could type,
-// so back-to-back Text packets from one tick never all survive.
-const statusFragmentInterval = 60 * time.Millisecond
-
 // broadcastStatus broadcasts status. Large envelopes (e.g. a form snapshot
 // with dozens of buttons) are split into chat-sized fragments because BDS
-// silently drops oversized inbound chat; fragments are paced one per
-// statusFragmentInterval for the same reason.
+// silently drops oversized inbound chat. The writer paces all replies together.
 //
 // Chat is enqueued on Bot's background writer — never via Execute→Actor.Chat on
 // the tick loop. Live hang: battle-phase 12-fragment getForm replies made
@@ -199,19 +193,10 @@ const statusFragmentInterval = 60 * time.Millisecond
 func broadcastStatus(id, status, message string, data any, b *bot.Bot) {
 	payload, _ := MarshalStatusEnvelope(id, status, message, data)
 	msgs := EncodeStatusMessages(id, string(payload))
-	b.EnqueueChat(msgs[0])
 	if len(msgs) == 1 {
+		b.EnqueueChat(msgs[0])
 		return
 	}
 	slog.Info("chunked status", "id", id, "fragments", len(msgs), "bytes", len(payload))
-	go func() {
-		for _, msg := range msgs[1:] {
-			select {
-			case <-time.After(statusFragmentInterval):
-			case <-b.Closed():
-				return
-			}
-			b.EnqueueChat(msg)
-		}
-	}()
+	b.EnqueueChatParts(msgs)
 }
