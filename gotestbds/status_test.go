@@ -4,10 +4,73 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode/utf8"
 
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 	"github.com/smell-of-curry/go-test-bds/gotestbds/actor"
+	"github.com/smell-of-curry/go-test-bds/gotestbds/bot"
 )
+
+type statusConn struct {
+	itemSessionConn
+	chat chan string
+}
+
+func (c *statusConn) WritePacket(pk packet.Packet) error {
+	if text, ok := pk.(*packet.Text); ok {
+		c.chat <- text.Message
+	}
+	return nil
+}
+
+func TestStatusRepliesShareBotChatBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn := &statusConn{itemSessionConn: itemSessionConn{closed: make(chan struct{})}, chat: make(chan string, 100)}
+		b := bot.NewBot(conn, nil)
+		go b.StartTickLoop()
+		defer b.Close()
+
+		// Two simultaneous 34-part observations and an ordinary reply share
+		// one connection. Neither reassembly may lose a fragment.
+		pending := make(map[string]bool)
+		for _, id := range []string{"100", "101", "102"} {
+			data := ""
+			if id != "102" {
+				data = strings.Repeat("x", 8400)
+			}
+			payload, err := MarshalStatusEnvelope(id, StatusSuccess, "", data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, msg := range EncodeStatusMessages(id, string(payload)) {
+				pending[msg] = true
+			}
+			broadcastStatus(id, StatusSuccess, "", data, b)
+		}
+		if len(pending) != 69 {
+			t.Fatalf("expected 69 distinct messages, got %d", len(pending))
+		}
+		deadline := time.After(DefaultInstructionTimeout)
+		var last time.Time
+		for len(pending) > 0 {
+			select {
+			case msg := <-conn.chat:
+				if !pending[msg] {
+					t.Fatalf("duplicate or unexpected status %q", msg)
+				}
+				delete(pending, msg)
+				if !last.IsZero() && time.Since(last) < time.Second/10 {
+					t.Fatalf("status writes only %s apart, exceeding 10 packets/s", time.Since(last))
+				}
+				last = time.Now()
+			case <-deadline:
+				t.Fatalf("still missing %d status messages", len(pending))
+			}
+		}
+	})
+}
 
 func TestFormReceiptUsesOneStatusMessage(t *testing.T) {
 	elapsed := 123.456789

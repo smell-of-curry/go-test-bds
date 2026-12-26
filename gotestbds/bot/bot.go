@@ -33,6 +33,8 @@ type Bot struct {
 
 	// chatOut carries outbound status chat off the tick loop (see EnqueueChat).
 	chatOut chan string
+	// chatParts streams fragments without filling the single-reply buffer.
+	chatParts chan string
 
 	chunks chunkHealth
 	// Optional, bounded receipt trace owned by the bot goroutine.
@@ -49,6 +51,7 @@ func NewBot(conn Conn, logger *slog.Logger) *Bot {
 		pendingItemStackResponses: make(map[int32]*inventory.History),
 		packets:                   make(chan packet.Packet, packetBuf),
 		chatOut:                   make(chan string, chatOutBuf),
+		chatParts:                 make(chan string),
 		logger:                    logger,
 	}
 	bot.a = actor.Config{

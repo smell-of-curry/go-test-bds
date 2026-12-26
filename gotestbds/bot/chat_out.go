@@ -17,6 +17,11 @@ const chatOutBuf = 64
 // manager's 15m timedOut while StartTickLoop looked healthy.
 const chatWriteTimeout = 3 * time.Second
 
+// BDS shares a 10 packets/s drain rate across packet IDs 9 and 97. Leave
+// headroom for other traffic and pace the actual writes per connection so
+// concurrent replies and a stalled writer cannot produce catch-up bursts.
+const statusChatInterval = 110 * time.Millisecond
+
 // startChatWriter drains EnqueueChat off the tick loop.
 //
 // Conn.WritePacket is safe from this goroutine; the point is that a slow or
@@ -29,13 +34,35 @@ func (b *Bot) startChatWriter() {
 	}
 	go func() {
 		for {
+			var msg string
 			select {
 			case <-b.closed:
 				return
-			case msg := <-b.chatOut:
-				if !b.writeChatTimed(msg) {
-					return
-				}
+			case msg = <-b.chatOut:
+			case msg = <-b.chatParts:
+			}
+			if !b.writeChatTimed(msg) {
+				return
+			}
+			select {
+			case <-b.closed:
+				return
+			case <-time.After(statusChatInterval):
+			}
+		}
+	}()
+}
+
+// EnqueueChatParts streams one multipart reply in order. The writer takes
+// one fragment at a time, so a large reply cannot evict its own first parts
+// from chatOut or force an unrelated short reply to wait for the whole batch.
+func (b *Bot) EnqueueChatParts(parts []string) {
+	go func() {
+		for _, part := range parts {
+			select {
+			case <-b.closed:
+				return
+			case b.chatParts <- part:
 			}
 		}
 	}()
