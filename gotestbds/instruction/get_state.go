@@ -44,9 +44,30 @@ func (g *GetState) Run(ctx context.Context, b *bot.Bot) error {
 			"vehicleUniqueId": a.VehicleUniqueID(),
 			"tick":            a.CurrentTick(),
 			"chunks":          chunkCoverage(a, g.ChunkRadius),
+			"camera":          cameraState(a.CameraOverride()),
 		}
 		return nil
 	})
+}
+
+// CameraJSON is the server's camera override as this client holds it.
+type CameraJSON struct {
+	// Active is true while the server's camera shows the view, false once it
+	// was cleared or when none was ever set.
+	Active bool `json:"active"`
+	// Seq counts the camera changes received on this connection.
+	Seq      uint64    `json:"seq"`
+	Preset   string    `json:"preset,omitempty"`
+	Position *Vec3JSON `json:"position,omitempty"`
+}
+
+// cameraState turns the actor's camera override into the instruction payload.
+func cameraState(o actor.CameraOverride) CameraJSON {
+	state := CameraJSON{Active: o.Active, Seq: o.Seq, Preset: o.Preset}
+	if o.Pos != nil {
+		state.Position = &Vec3JSON{X: float64(o.Pos[0]), Y: float64(o.Pos[1]), Z: float64(o.Pos[2])}
+	}
+	return state
 }
 
 // chunkCoverage counts the complete columns the bot holds within radius

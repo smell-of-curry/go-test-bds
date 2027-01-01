@@ -202,13 +202,13 @@ scriptevent yourns:run {"runId":"ci-123"}
 
 ### What you can ask the bot to do
 
-| Act                                                            | Observe                                    |
-| -------------------------------------------------------------- | ------------------------------------------ |
-| Chat, run a command, jump, sneak, hold movement                | Position, dimension, rotation (`getState`) |
-| Path to a block, look at a block, entity, or point             | The block the client has (`getBlock`)      |
-| Break, place, interact with a block or entity, attack          | Nearby entities                            |
-| Open inventory transactions, change the held slot              | Inventory, including a forced resync       |
-| Wait for a form, click by text or index, walk a chain, dismiss | The open form, recent chat                 |
+| Act                                                            | Observe                                            |
+| -------------------------------------------------------------- | -------------------------------------------------- |
+| Chat, run a command, jump, sneak, hold movement                | Position, dimension, rotation, camera (`getState`) |
+| Path to a block, look at a block, entity, or point             | The block the client has (`getBlock`)              |
+| Break, place, interact with a block or entity, attack          | Nearby entities                                    |
+| Open inventory transactions, change the held slot              | Inventory, including a forced resync               |
+| Wait for a form, click by text or index, walk a chain, dismiss | The open form, recent chat                         |
 
 Anything the wrapper does not cover yet is still reachable with `runAction` /
 `runActionForData`. Instruction parameter types are generated from the Go
