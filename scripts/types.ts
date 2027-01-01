@@ -42,6 +42,23 @@ export interface BotState {
   vehicleUniqueId?: number;
   /** Client tick the state was read at; the same clock viewer frames carry. */
   tick?: number;
+  /** The server's camera override. Missing from bots older than this field. */
+  camera?: BotCamera;
+}
+
+/** The server's camera override as the client holds it. */
+export interface BotCamera {
+  /**
+   * True while the server's camera shows the view, false once it was cleared or
+   * when none was ever set.
+   */
+  active: boolean;
+  /** Camera changes received on this connection, to tell a new one from an old one. */
+  seq: number;
+  /** Preset of the last move, e.g. `minecraft:free`. */
+  preset?: string;
+  /** Where the last move puts the camera. */
+  position?: Pos;
 }
 
 /** One inventory slot, as the bot sees it. */
